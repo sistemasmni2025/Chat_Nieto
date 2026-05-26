@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { Plus, Mic, Square, ArrowUp, Camera, FileText, Cloud, Image as ImageIcon, X, Menu, MessageSquare, Clock, Trash2 } from 'lucide-react-native';
 import { Audio } from 'expo-av';
+import { RTCPeerConnection, mediaDevices, RTCSessionDescription } from 'react-native-webrtc';
 import * as Speech from 'expo-speech';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -32,7 +33,9 @@ const ChatScreen = () => {
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [mode, setMode] = useState('idle'); // idle, listening, processing, speaking
-  const [recording, setRecording] = useState(null);
+  const [recording, setRecording] = useState(null); // Usado ahora como indicador booleano o referencia WebRTC
+  const pcRef = useRef(null);
+  const streamRef = useRef(null);
   const [serverStatus, setServerStatus] = useState('checking'); 
   const [newsList, setNewsList] = useState([
     "Tendencia: El sector automotriz en México crece un 15% en exportaciones.",
@@ -127,77 +130,83 @@ const ChatScreen = () => {
 
   const startRecording = async () => {
     try {
-      setMode('idle');
+      setMode('listening');
       Speech.stop(); 
-      const permission = await Audio.requestPermissionsAsync();
-      if (permission.status !== 'granted') return;
 
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
+      const stream = await mediaDevices.getUserMedia({
+        audio: true,
+        video: false,
+      });
+      streamRef.current = stream;
+
+      const configuration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+      const pc = new RTCPeerConnection(configuration);
+      pcRef.current = pc;
+
+      stream.getTracks().forEach((track) => {
+        pc.addTrack(track, stream);
       });
 
-      const { recording: newRecording } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY
-      );
-      
-      setRecording(newRecording);
-      setMode('listening');
+      pc.ontrack = (event) => {
+        if (event.track.kind === 'audio') {
+          console.log('🔊 Audio de Orbis recibido por WebRTC.');
+          setMode('speaking');
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      // Usar IP de tu servidor Pipecat
+      const SERVER_URL_RTC = 'http://172.16.71.208:8006';
+      const response = await fetch(`${SERVER_URL_RTC}/offer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sdp: offer.sdp,
+          type: offer.type,
+        }),
+      });
+
+      const answer = await response.json();
+      await pc.setRemoteDescription(new RTCSessionDescription(answer));
+
+      setRecording(true);
     } catch (err) {
-      console.error('Error al iniciar:', err);
+      console.error('Error al iniciar WebRTC:', err);
       setRecording(null);
+      setMode('idle');
     }
   };
 
   const stopRecording = async () => {
     if (!recording) return;
     
-    const currentRecording = recording;
     setRecording(null);
-    setMode('idle');
+    setMode('processing');
 
     try {
-      await currentRecording.stopAndUnloadAsync();
-      const uri = currentRecording.getURI();
-      handleVoiceInput(uri);
+      if (pcRef.current) {
+        pcRef.current.close();
+        pcRef.current = null;
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop());
+        streamRef.current = null;
+      }
+      
+      // En WebRTC puro el servidor habla por el socket, 
+      // pero para UX podemos simular que procesamos.
+      setTimeout(() => setMode('idle'), 3000); 
+
     } catch (err) {
-      console.error('Error al detener:', err);
+      console.error('Error al detener WebRTC:', err);
+      setMode('idle');
     }
   };
 
   const handleVoiceInput = async (uri) => {
-    if (!uri) return;
-    if (mode === 'processing') return; 
-    
-    setMode('processing');
-    const cleanUri = uri.startsWith('file://') ? uri : `file://${uri}`;
-    
-    const formData = new FormData();
-    formData.append('file', {
-      uri: cleanUri,
-      name: 'voice.m4a',
-      type: 'audio/m4a',
-    });
-
-    try {
-      const response = await fetch(`${VOICE_SERVER_URL}/transcribe`, {
-        method: 'POST',
-        body: formData
-      });
-
-      const data = await response.json();
-      
-      if (data.text) {
-        sendMessage(data.text);
-      } else if (data.error) {
-        alert(`Servidor i9: ${data.error}`);
-        setMode('idle');
-      }
-    } catch (err) {
-      console.error('Error STT:', err);
-      alert(`Error de red: No se pudo contactar al servidor de voz.`);
-      setMode('idle');
-    }
+    // Ya no se usa para WebRTC, el audio viaja solo.
   };
 
   // ----- FUNCIONES MULTIMEDIA -----

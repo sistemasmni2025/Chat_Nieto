@@ -12,3 +12,6 @@ odfpy==1.4.1
 python-multipart
 tabulate
 openai-whisper
+pipecat-ai[silero,whisper]
+piper-tts
+aiortc

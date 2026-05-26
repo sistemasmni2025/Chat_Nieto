@@ -1,4 +1,4 @@
-$files = @("main.py", "agent.py", "database.py", "skills.py", ".env")
+$files = @("main.py", "agent.py", "database.py", "skills.py", ".env", "pipecat_server.py")
 $remotePath = "/home/mbo/Chat_Nieto/"
 $server = "mbo@172.16.71.208"
 

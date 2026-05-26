@@ -1,69 +1,76 @@
-import { useState, useCallback, useRef } from 'react';
-import { Platform } from 'react-native';
-import { Audio } from 'expo-av';
-import { chatApi } from '../api/client';
-import * as FileSystem from 'expo-file-system';
+import { useState, useRef } from 'react';
+import { RTCPeerConnection, mediaDevices, RTCSessionDescription } from 'react-native-webrtc';
 
 export const useVoiceRecording = (onTranscription) => {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
-  const recordingRef = useRef(null);
+  const pcRef = useRef(null);
+  const streamRef = useRef(null);
 
   const startRecording = async () => {
     try {
-      const permission = await Audio.requestPermissionsAsync();
-      if (permission.status !== 'granted') return;
-
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
-      });
-
-      const { recording } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY
-      );
-      recordingRef.current = recording;
       setIsRecording(true);
-    } catch (err) {
-      console.error('Failed to start recording', err);
-    }
-  };
 
-  const stopRecording = async () => {
-    setIsRecording(false);
-    try {
-      await recordingRef.current.stopAndUnloadAsync();
-      const uri = recordingRef.current.getURI();
-      recordingRef.current = null;
-      
-      if (uri) {
-        await handleTranscription(uri);
-      }
-    } catch (err) {
-      console.error('Failed to stop recording', err);
-    }
-  };
+      const stream = await mediaDevices.getUserMedia({
+        audio: true,
+        video: false,
+      });
+      streamRef.current = stream;
 
-  const handleTranscription = async (uri) => {
-    setIsTranscribing(true);
-    try {
-      const formData = new FormData();
-      // En móvil, necesitamos pasar el URI y el tipo de archivo correctamente
-      formData.append('audio', {
-        uri: Platform.OS === 'android' ? uri : uri.replace('file://', ''),
-        type: 'audio/m4a',
-        name: 'voice.m4a',
+      const configuration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+      const pc = new RTCPeerConnection(configuration);
+      pcRef.current = pc;
+
+      // Agregamos nuestro micrófono al PeerConnection
+      stream.getTracks().forEach((track) => {
+        pc.addTrack(track, stream);
       });
 
-      const response = await chatApi.transcribeAudio(formData);
-      if (response.data && response.data.text) {
-        onTranscription(response.data.text);
-      }
+      // Recibir el audio de Orbis
+      pc.ontrack = (event) => {
+        if (event.track.kind === 'audio') {
+          console.log('🔊 Audio de Orbis recibido en vivo.');
+        }
+      };
+
+      // Crear Oferta WebRTC
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      // Enviar la oferta al backend Pipecat
+      // Nota: Debemos configurar el pipecat_server.py para recibir /offer
+      const SERVER_URL = 'http://172.16.71.208:8006';
+      const response = await fetch(`${SERVER_URL}/offer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sdp: offer.sdp,
+          type: offer.type,
+        }),
+      });
+
+      const answer = await response.json();
+      await pc.setRemoteDescription(new RTCSessionDescription(answer));
+
     } catch (err) {
-      console.error('Transcription error:', err);
-    } finally {
-      setIsTranscribing(false);
+      console.error('Error iniciando WebRTC:', err);
+      setIsRecording(false);
     }
+  };
+
+  const stopRecording = () => {
+    setIsRecording(false);
+    if (pcRef.current) {
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+    }
+    // En WebRTC real, el servidor envía un evento de texto cuando acaba de procesar.
+    // Aquí podríamos simular que ya terminó.
+    onTranscription("Procesando voz...");
   };
 
   return {

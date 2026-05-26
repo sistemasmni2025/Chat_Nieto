@@ -278,10 +278,10 @@ def exportar_csv(request: ExportRequest):
 @app.get("/api/tts")
 async def text_to_speech(text: str):
     """
-    Convierte texto a audio MP3 usando la voz de Dalia (México).
+    Convierte texto a audio MP3 usando la voz de Jorge (México).
     """
     try:
-        VOICE = "es-MX-DaliaNeural"
+        VOICE = "es-MX-JorgeNeural"
         # Usar tempfile para el audio generado
         with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as tmp:
             tmp_path = tmp.name
