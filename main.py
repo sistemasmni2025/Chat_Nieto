@@ -10,6 +10,7 @@ import os
 import shutil
 
 from agent import generar_sql
+from agent_mobile import generar_sql_mobile
 from database import ejecutar_query_sql
 import whisper
 import tempfile
@@ -71,6 +72,7 @@ class ChatRequest(BaseModel):
     mensaje: str
     historial: List[Dict[str, Any]] = []
     modelo: str = "Razonamiento"
+    ubicacion: Optional[Dict[str, Any]] = None
 
 def procesar_texto_y_sugerencias(texto: str):
     """Extrae las 'SUGERENCIA:' del texto devuelto por Ollama."""
@@ -97,13 +99,38 @@ def procesar_chat(request: ChatRequest):
     try:
         start_time = time.time()
         
-        ia_respuesta = generar_sql(
-            texto_usuario=request.mensaje,
-            historial=request.historial,
-            modelo_elegido=request.modelo
-        )
+        if request.modelo == "OrbisMobile":
+            ia_respuesta = generar_sql_mobile(
+                texto_usuario=request.mensaje,
+                historial=request.historial,
+                modelo_elegido=request.modelo,
+                ubicacion=request.ubicacion
+            )
+        else:
+            ia_respuesta = generar_sql(
+                texto_usuario=request.mensaje,
+                historial=request.historial,
+                modelo_elegido=request.modelo
+            )
         gen_time = time.time()
         
+        if ia_respuesta["tipo"].lower() == "location":
+            msg_limpio, sugs = procesar_texto_y_sugerencias(ia_respuesta["mensaje"])
+            return {
+                "status": "success",
+                "mensaje": msg_limpio,
+                "sugerencias": sugs,
+                "sql_generado": None,
+                "total_registros": 0,
+                "datos": [],
+                "tipo_widget": "location",
+                "widget_data": ia_respuesta.get("widget_data", {}),
+                "tiempos": {
+                    "ia_segundos": round(gen_time - start_time, 2),
+                    "bd_segundos": 0
+                }
+            }
+
         if ia_respuesta["tipo"].lower() == "chat":
             msg_limpio, sugs = procesar_texto_y_sugerencias(ia_respuesta["mensaje"])
             return {
@@ -135,12 +162,20 @@ def procesar_chat(request: ChatRequest):
         except Exception as e_sql:
             error_msg = str(e_sql)
             
-            rescate_respuesta = generar_sql(
-                texto_usuario=request.mensaje,
-                historial=request.historial,
-                modelo_elegido=request.modelo,
-                error_previo=error_msg
-            )
+            if request.modelo == "OrbisMobile":
+                rescate_respuesta = generar_sql_mobile(
+                    texto_usuario=request.mensaje,
+                    historial=request.historial,
+                    modelo_elegido=request.modelo,
+                    error_previo=error_msg
+                )
+            else:
+                rescate_respuesta = generar_sql(
+                    texto_usuario=request.mensaje,
+                    historial=request.historial,
+                    modelo_elegido=request.modelo,
+                    error_previo=error_msg
+                )
             gen_time = time.time()
             
             if rescate_respuesta["tipo"].lower() == "sql":
@@ -331,3 +366,7 @@ def get_automotive_news():
         ]
         
     return all_news
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

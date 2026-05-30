@@ -17,7 +17,7 @@ const VoiceWave = ({ mode = 'idle' }) => {
         toValue: 1,
         duration: 2000,
         easing: Easing.linear,
-        useNativeDriver: true,
+        useNativeDriver: false,
       })
     ).start();
 
@@ -30,7 +30,7 @@ const VoiceWave = ({ mode = 'idle' }) => {
     Animated.spring(amplitude, {
       toValue: targetAmp,
       friction: 5,
-      useNativeDriver: true,
+      useNativeDriver: false,
     }).start();
 
   }, [mode]);

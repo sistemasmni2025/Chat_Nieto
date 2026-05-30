@@ -12,8 +12,8 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport, Trans
 from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequestHandler, SmallWebRTCRequest
 from pipecat.processors.frame_processor import FrameProcessor, FrameDirection
 
-# Importar lógica de Orbis
-from agent import generar_sql
+# Importar lógica de Orbis Móvil
+from agent_mobile import generar_sql_mobile
 
 # Configuración de Logging
 logging.basicConfig(level=logging.INFO)
@@ -42,9 +42,8 @@ class OrbisAgentProcessor(FrameProcessor):
             user_text = frame.text
             logger.info(f"🎙️ Orbis escuchó: {user_text}")
             
-            # Llamar a la lógica ejecutiva de Orbis (SQL/Excel)
-            # Simulamos el historial vacío o básico para la voz
-            respuesta_ejecutiva = generar_sql(user_text, [], "Razonamiento")
+            # Llamar a la lógica ejecutiva móvil de Orbis (SQL/Excel/Charla casual)
+            respuesta_ejecutiva = generar_sql_mobile(user_text, [], "OrbisMobile")
             bot_text = respuesta_ejecutiva.get("mensaje", "No pude procesar esa solicitud.")
             
             # Limpiar Markdown para que Piper no lea asteriscos o tablas raras

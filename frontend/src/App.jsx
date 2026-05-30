@@ -1,11 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { 
-  Plus, PanelLeft, MessageSquare, Send, Zap, Bot, Database, Code, Shield, Brain, 
-  Globe, ChevronDown, Paperclip, ArrowUp, FileUp, HardDrive, Image as ImageIcon, 
-  Laptop, FileText, Check, User, Trash2, Download, BarChart2, Table, ImagePlus, 
-  Square, FileSpreadsheet, FileImage, FileCode, File as FileIcon, Mic, MicOff, 
+import {
+  Plus, PanelLeft, MessageSquare, Send, Zap, Bot, Database, Code, Shield, Brain,
+  Globe, ChevronDown, Paperclip, ArrowUp, FileUp, HardDrive, Image as ImageIcon,
+  Laptop, FileText, Check, User, Trash2, Download, BarChart2, Table, ImagePlus,
+  Square, FileSpreadsheet, FileImage, FileCode, File as FileIcon, Mic, MicOff,
   Loader2, Volume2, VolumeX, Keyboard, RefreshCw, X, Clock, HelpCircle
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
@@ -25,28 +25,28 @@ const playSystemSound = (type) => {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return;
     const ctx = new AudioContext();
-    
+
     if (type === 'start') {
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
       const gain = ctx.createGain();
-      
+
       osc1.type = 'sine';
       osc2.type = 'triangle';
-      
+
       osc1.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
       osc1.frequency.exponentialRampToValueAtTime(783.99, ctx.currentTime + 0.15); // G5
-      
+
       osc2.frequency.setValueAtTime(261.63, ctx.currentTime); // C4
       osc2.frequency.exponentialRampToValueAtTime(392.00, ctx.currentTime + 0.15); // G4
-      
+
       gain.gain.setValueAtTime(0.12, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-      
+
       osc1.connect(gain);
       osc2.connect(gain);
       gain.connect(ctx.destination);
-      
+
       osc1.start();
       osc2.start();
       osc1.stop(ctx.currentTime + 0.35);
@@ -54,17 +54,17 @@ const playSystemSound = (type) => {
     } else if (type === 'success') {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      
+
       osc.type = 'sine';
       osc.frequency.setValueAtTime(659.25, ctx.currentTime); // E5
       osc.frequency.setValueAtTime(880.00, ctx.currentTime + 0.08); // A5
-      
+
       gain.gain.setValueAtTime(0.1, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
-      
+
       osc.connect(gain);
       gain.connect(ctx.destination);
-      
+
       osc.start();
       osc.stop(ctx.currentTime + 0.3);
     }
@@ -269,8 +269,8 @@ const MessageDataViewer = ({ registros, tiempos, sql_query, total_registros }) =
                 <Bar dataKey={numberKey} fill="url(#colorCyanPurple)" radius={[4, 4, 0, 0]} maxBarSize={40} />
                 <defs>
                   <linearGradient id="colorCyanPurple" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.8}/>
-                    <stop offset="95%" stopColor="#a855f7" stopOpacity={0.8}/>
+                    <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.8} />
+                    <stop offset="95%" stopColor="#a855f7" stopOpacity={0.8} />
                   </linearGradient>
                 </defs>
               </BarChart>
@@ -301,43 +301,240 @@ const OrbisStatusBubble = ({ isLoading, newsIndex, newsData }) => {
   );
 };
 
-// --- CARA DE ORBIS (VIDEO O AVATAR PULSANTE) ---
-const OrbisFace = ({ emotion, size = 'large' }) => {
+// --- CARA DE ORBIS (RECONVERSIÓN MULTIPLATAFORMA: VIDEO 3D EN WEB / MASCOTA SVG INTERACTIVA EN MÓVIL) ---
+const OrbisFace = ({ emotion, size = 'large', isMobile: isMobileProp }) => {
+  const [localIsMobile, setLocalIsMobile] = useState(window.innerWidth < 768);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setLocalIsMobile(window.innerWidth < 768);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const activeIsMobile = isMobileProp !== undefined ? isMobileProp : localIsMobile;
+
+  if (!activeIsMobile) {
+    // === WEB / DESKTOP VERSION: RENDER THE ORIGINAL BEAUTIFUL 3D WEBM VIDEO AVATAR ===
+    const isSmall = size === 'small';
+    const isMedium = size === 'medium';
+
+    // Determine which video to play based on emotion state (added ?v=2 to clear browser cache)
+    const videoFile = emotion === 'idle' ? '/orbis-idle.webm?v=2' : '/orbis-thinking.webm?v=2';
+
+    const getAnimationClass = () => {
+      switch (emotion) {
+        case 'idle': return 'animate-floating';
+        case 'error':
+        case 'sad': return 'grayscale opacity-80 scale-95';
+        default: return 'scale-[1.05] drop-shadow-[0_0_20px_rgba(34,211,238,0.3)]';
+      }
+    };
+
+    const containerSizeClass = isSmall ? 'w-14 h-14' : (isMedium ? 'w-24 h-24 mb-2' : 'w-48 h-48 mb-6');
+    const borderClass = isSmall ? 'border-[3px]' : 'border-[6px]';
+    const videoScaleClass = isSmall ? 'scale-[1.4]' : 'scale-[1.25]';
+
+    return (
+      <div className={`relative flex items-center justify-center transition-all duration-500 ease-in-out ${containerSizeClass} ${getAnimationClass()}`}>
+
+        {/* Circular Avatar Container */}
+        <div className={`relative w-full h-full rounded-full overflow-hidden ${borderClass} border-white bg-white shadow-[0_10px_25px_rgba(0,0,0,0.15)] z-10 flex items-center justify-center ring-4 ring-slate-100/50`}>
+
+          {/* Inner shadow for slight depth */}
+          <div className="absolute inset-0 shadow-[inset_0_4px_10px_rgba(0,0,0,0.05)] rounded-full z-10 pointer-events-none"></div>
+
+          {/* The Video */}
+          <video
+            key={videoFile}
+            src={videoFile}
+            autoPlay
+            loop
+            muted
+            playsInline
+            className={`w-full h-full object-cover object-center ${videoScaleClass} z-0 pointer-events-none`}
+          />
+        </div>
+
+      </div>
+    );
+  }
+
+  // === MOBILE VERSION: RENDER THE SPECTACULAR SAMSUNG SMART TV VOICE ASSISTANT GLOWING ENERGY ORB ===
   const isSmall = size === 'small';
   const isMedium = size === 'medium';
 
-  const videoFile = emotion === 'idle' ? '/orbis-idle.webm?v=2' : '/orbis-thinking.webm?v=2';
-
-  const getAnimationClass = () => {
-    switch (emotion) {
-      case 'idle': return 'animate-floating';
-      case 'listening': return 'scale-[1.08] mic-pulse rounded-full border-cyan-400/40';
-      case 'error':
-      case 'sad': return 'grayscale opacity-70 scale-95';
-      default: return 'scale-[1.05] drop-shadow-[0_0_15px_rgba(34,211,238,0.35)]';
-    }
-  };
-
   const getSizeClass = () => {
-    if (isSmall) return 'w-10 h-10';
+    if (isSmall) return 'w-12 h-12';
     if (isMedium) return 'w-24 h-24';
     return 'w-36 h-36 sm:w-44 sm:h-44';
   };
 
+  const getAnimationClass = () => {
+    switch (emotion) {
+      case 'idle': return 'animate-floating';
+      case 'listening': return 'scale-[1.08]';
+      case 'thinking': return 'scale-[1.02]';
+      case 'error':
+      case 'sad': return 'grayscale opacity-75 scale-95';
+      default: return 'scale-[1.05]';
+    }
+  };
+
   return (
     <div className={`relative flex items-center justify-center transition-all duration-500 ease-in-out ${getSizeClass()} ${getAnimationClass()}`}>
-      <div className={`relative w-full h-full rounded-full overflow-hidden ${isSmall ? 'border-2' : isMedium ? 'border-[3px]' : 'border-[5px]'} border-white bg-white shadow-xl z-10 flex items-center justify-center ring-4 ring-slate-100/40`}>
-        <div className="absolute inset-0 shadow-[inset_0_3px_8px_rgba(0,0,0,0.05)] rounded-full z-10 pointer-events-none"></div>
-        <video 
-          key={videoFile}
-          src={videoFile} 
-          autoPlay 
-          loop 
-          muted 
-          playsInline
-          className={`w-full h-full object-cover object-center ${isSmall ? 'scale-[1.45]' : isMedium ? 'scale-[1.35]' : 'scale-[1.25]'} z-0 pointer-events-none`}
+      
+      {/* 1. SCI-FI RADIANT BACKDROP GLOW */}
+      <div className={`absolute inset-0 rounded-full blur-[30px] opacity-70 transition-all duration-700
+        ${emotion === 'listening' ? 'bg-orange-500/40 animate-pulse' :
+          emotion === 'thinking' ? 'bg-purple-600/40 animate-pulse' :
+          emotion === 'happy' ? 'bg-cyan-400/40' : 'bg-cyan-500/10'}`}
+      ></div>
+
+      {/* 2. THE FUTURISTIC ENERGY ORB CONTROLLER */}
+      <svg 
+        viewBox="0 0 200 200" 
+        className="w-full h-full z-10 transition-all duration-500"
+      >
+        <defs>
+          {/* Intense Neon Glow Filters */}
+          <filter id="energyGlow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="8" result="blur1" />
+            <feGaussianBlur stdDeviation="16" result="blur2" />
+            <feMerge>
+              <feMergeNode in="blur2" />
+              <feMergeNode in="blur1" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+
+          {/* Premium Radial Energy Gradients */}
+          <radialGradient id="cyanEnergy" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+            <stop offset="25%" stopColor="#22d3ee" stopOpacity="0.95" />
+            <stop offset="65%" stopColor="#0891b2" stopOpacity="0.6" />
+            <stop offset="100%" stopColor="#1e293b" stopOpacity="0" />
+          </radialGradient>
+
+          <radialGradient id="purpleEnergy" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+            <stop offset="30%" stopColor="#c084fc" stopOpacity="0.95" />
+            <stop offset="70%" stopColor="#7e22ce" stopOpacity="0.6" />
+            <stop offset="100%" stopColor="#0f172a" stopOpacity="0" />
+          </radialGradient>
+
+          <radialGradient id="listeningEnergy" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+            <stop offset="20%" stopColor="#fdba74" stopOpacity="0.95" />
+            <stop offset="60%" stopColor="#f97316" stopOpacity="0.6" />
+            <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+          </radialGradient>
+
+          <radialGradient id="errorEnergy" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fee2e2" stopOpacity="1" />
+            <stop offset="35%" stopColor="#f87171" stopOpacity="0.9" />
+            <stop offset="75%" stopColor="#b91c1c" stopOpacity="0.5" />
+            <stop offset="100%" stopColor="#1e293b" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Orbit Ring A (Clockwise spinning particles) */}
+        <circle 
+          cx="100" 
+          cy="100" 
+          r="80" 
+          fill="none" 
+          stroke={
+            emotion === 'listening' ? '#fdba74' : 
+            emotion === 'thinking' ? '#c084fc' : '#22d3ee'
+          }
+          strokeWidth="1.5" 
+          strokeDasharray="4 16" 
+          opacity="0.5" 
+          className="animate-spin origin-center" 
+          style={{ animationDuration: '24s', transformOrigin: 'center' }} 
         />
-      </div>
+
+        {/* Orbit Ring B (Counter-clockwise spinning particles) */}
+        <circle 
+          cx="100" 
+          cy="100" 
+          r="70" 
+          fill="none" 
+          stroke={
+            emotion === 'listening' ? '#f97316' : 
+            emotion === 'thinking' ? '#a855f7' : '#3b82f6'
+          }
+          strokeWidth="1" 
+          strokeDasharray="2 10" 
+          opacity="0.4" 
+          className="animate-spin-reverse origin-center" 
+          style={{ animationDuration: '18s', transformOrigin: 'center' }} 
+        />
+
+        {/* The Core Liquid Energy Orb */}
+        <circle 
+          cx="100" 
+          cy="100" 
+          r={emotion === 'listening' ? 52 : (emotion === 'thinking' ? 44 : 48)} 
+          fill={
+            emotion === 'error' || emotion === 'sad' ? 'url(#errorEnergy)' : 
+            emotion === 'listening' ? 'url(#listeningEnergy)' :
+            emotion === 'thinking' ? 'url(#purpleEnergy)' : 'url(#cyanEnergy)'
+          }
+          filter="url(#energyGlow)"
+          className="transition-all duration-700 origin-center"
+          style={{ transformOrigin: 'center' }}
+        />
+
+        {/* Morphing Nebula Layer 1 */}
+        <circle 
+          cx="96" 
+          cy="96" 
+          r="26" 
+          fill={emotion === 'thinking' ? "rgba(168, 85, 247, 0.4)" : "rgba(34, 211, 238, 0.4)"} 
+          style={{ mixBlendMode: 'screen' }} 
+          className="animate-pulse" 
+          style={{ animationDuration: '3s' }}
+        />
+        
+        {/* Morphing Nebula Layer 2 */}
+        <circle 
+          cx="104" 
+          cy="104" 
+          r="22" 
+          fill={emotion === 'listening' ? "rgba(249, 115, 22, 0.3)" : "rgba(139, 92, 246, 0.3)"} 
+          style={{ mixBlendMode: 'screen' }} 
+          className="animate-pulse" 
+          style={{ animationDuration: '2.5s', animationDelay: '0.7s' }}
+        />
+
+        {/* Dynamic Sinusoidal Waveforms (flowing through the center when listening or active) */}
+        {(emotion === 'listening' || emotion === 'happy') && (
+          <g filter="url(#energyGlow)">
+            {/* Wave A (Cyan Fast Wave) */}
+            <path 
+              d="M -40 100 Q -20 80, 0 100 T 40 100 T 80 100 T 120 100 T 160 100 T 200 100 T 240 100" 
+              fill="none" 
+              stroke="#22d3ee" 
+              strokeWidth="2.5" 
+              strokeLinecap="round" 
+              className="animate-wave-flow" 
+            />
+            {/* Wave B (Orange/Purple Slow Wave, shifted phase) */}
+            <path 
+              d="M -40 100 Q -20 120, 0 100 T 40 100 T 80 100 T 120 100 T 160 100 T 200 100 T 240 100" 
+              fill="none" 
+              stroke={emotion === 'listening' ? '#fdba74' : '#c084fc'} 
+              strokeWidth="1.5" 
+              strokeLinecap="round" 
+              opacity="0.8" 
+              className="animate-wave-flow-reverse" 
+            />
+          </g>
+        )}
+      </svg>
     </div>
   );
 };
@@ -346,12 +543,12 @@ const OrbisFace = ({ emotion, size = 'large' }) => {
 const AttachmentPill = ({ filePath }) => {
   const filename = filePath.split(/[/\\]/).pop();
   const ext = filename.includes('.') ? filename.split('.').pop().toLowerCase() : '';
-  
+
   let Icon = FileIcon;
   let bgColor = "bg-slate-100";
   let textColor = "text-slate-700";
   let borderColor = "border-slate-200";
-  
+
   if (['xls', 'xlsx', 'csv', 'ods'].includes(ext)) {
     Icon = FileSpreadsheet;
     bgColor = "bg-emerald-50";
@@ -368,7 +565,7 @@ const AttachmentPill = ({ filePath }) => {
     textColor = "text-purple-700";
     borderColor = "border-purple-200";
   }
-  
+
   return (
     <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border shadow-sm w-max ${bgColor} ${textColor} ${borderColor}`}>
       <Icon className="w-3.5 h-3.5" />
@@ -420,7 +617,7 @@ export default function App() {
   // --- Voice Feedback & Synthesis ---
   const [voiceFeedbackEnabled, setVoiceFeedbackEnabled] = useState(true);
   const currentAudioRef = useRef(null);
-  
+
   // --- Voice Recording (Whisper) ---
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -434,7 +631,7 @@ export default function App() {
   // --- UI Presentation View Mode ---
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  
+
   const [chatHistory, setChatHistory] = useState(() => {
     try {
       const saved = localStorage.getItem('chatNieto_history');
@@ -448,6 +645,7 @@ export default function App() {
   const modelosRef = useRef(null);
   const endOfMessagesRef = useRef(null);
   const remoteAudioRef = useRef(null);
+  const isHoldingRef = useRef(false);
 
   const [isMobile, setIsMobile] = useState(false);
 
@@ -578,27 +776,27 @@ export default function App() {
     if (currentAudioRef.current) {
       currentAudioRef.current.pause();
     }
-    
+
     try {
       playSystemSound('start');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      
+
       const mediaRecorder = new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
       audioChunksRef.current = [];
-      
+
       mediaRecorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           audioChunksRef.current.push(event.data);
         }
       };
-      
+
       mediaRecorder.onstop = async () => {
         const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
         await processAudioBlob(audioBlob);
       };
-      
+
       mediaRecorder.start();
       setIsRecording(true);
       setEmotion('listening');
@@ -612,31 +810,49 @@ export default function App() {
     if (mediaRecorderRef.current && isRecording) {
       mediaRecorderRef.current.stop();
       setIsRecording(false);
-      
+
       if (streamRef.current) {
         streamRef.current.getTracks().forEach(track => track.stop());
       }
     }
   };
 
+  const handleMicPress = (e) => {
+    if (e) {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+    }
+    isHoldingRef.current = true;
+    startRecording();
+  };
+
+  const handleMicRelease = (e) => {
+    if (e) {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+    }
+    if (isHoldingRef.current) {
+      isHoldingRef.current = false;
+      stopRecording();
+    }
+  };
+
   const processAudioBlob = async (audioBlob) => {
     setIsTranscribing(true);
     setEmotion('thinking');
-    
+
     try {
       const formData = new FormData();
       formData.append('audio', audioBlob, 'grabacion_orbis.webm');
-      
+
       const resp = await fetch('http://localhost:8000/api/transcribe', {
         method: 'POST',
         body: formData
       });
-      
+
       if (!resp.ok) throw new Error("Error en transcripción");
-      
+
       const data = await resp.json();
       const transcribedText = data.text?.trim();
-      
+
       if (transcribedText) {
         await handleSubmit(null, transcribedText);
       } else {
@@ -682,14 +898,14 @@ export default function App() {
 
     setIsLoading(true);
     setEmotion('thinking');
-    
+
     let uploadedPaths = [];
     if (attachedFiles.length > 0) {
       const formData = new FormData();
       attachedFiles.forEach(fileObj => {
         formData.append('files', fileObj.file);
       });
-      
+
       try {
         const uploadResp = await fetch('http://localhost:8000/api/upload', {
           method: 'POST',
@@ -708,7 +924,7 @@ export default function App() {
     if (uploadedPaths.length > 0) {
       userMessage += `\n[ARCHIVOS ADJUNTOS POR EL USUARIO: ${uploadedPaths.join(', ')}]`;
     }
-    
+
     if (!userMessage) userMessage = "Archivos cargados enviados.";
 
     if (!directText) setInput('');
@@ -795,7 +1011,7 @@ export default function App() {
       }]);
 
       playSystemSound('success');
-      
+
       // Activar reproducción por voz de forma automatizada
       speakText(parsedContent);
 
@@ -853,7 +1069,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen bg-transparent text-slate-800 font-sans relative overflow-hidden w-full">
-      
+
       {/* --- SIDEBAR DE HISTORIAL (SLIDING DRAWER EN MÓVIL) --- */}
       <div className={`fixed inset-y-0 left-0 w-[280px] glass-panel z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} transition-transform duration-300 ease-in-out md:relative md:translate-x-0 md:flex flex-col border-r border-black/5 my-2 ml-2 rounded-2xl shadow-xl ${!isSidebarOpen ? 'hidden md:flex' : 'flex'}`}>
         <div className="p-4 flex items-center justify-between border-b border-black/5 bg-white/20">
@@ -912,7 +1128,7 @@ export default function App() {
 
       {/* --- PANEL PRINCIPAL (RESPONSIVE) --- */}
       <div className="flex-1 flex flex-col relative h-full w-full overflow-hidden">
-        
+
         {/* --- HEADER SUPERIOR --- */}
         <header className="px-4 py-3 bg-white/10 backdrop-blur-md border-b border-black/5 flex justify-between items-center z-40">
           <div className="flex items-center gap-2">
@@ -936,8 +1152,8 @@ export default function App() {
           {/* Controles de Configuración Rápidos */}
           <div className="flex items-center gap-1.5" ref={modelosRef}>
             {/* Feedback de voz Mute/Unmute */}
-            <button 
-              onClick={() => setVoiceFeedbackEnabled(!voiceFeedbackEnabled)} 
+            <button
+              onClick={() => setVoiceFeedbackEnabled(!voiceFeedbackEnabled)}
               className={`p-2 rounded-xl transition-all shadow-sm ${voiceFeedbackEnabled ? 'bg-cyan-500/10 text-cyan-600 border border-cyan-500/10' : 'bg-white text-slate-400 border border-slate-200'}`}
               title={voiceFeedbackEnabled ? "Voz activa" : "Silenciado"}
             >
@@ -945,8 +1161,8 @@ export default function App() {
             </button>
 
             {/* Pensamiento profundo switch */}
-            <button 
-              onClick={() => setDeepThink(!deepThink)} 
+            <button
+              onClick={() => setDeepThink(!deepThink)}
               className={`p-2 rounded-xl transition-all shadow-sm ${deepThink ? 'bg-cyan-500/10 text-cyan-600 border border-cyan-500/10' : 'bg-white text-slate-400 border border-slate-200'}`}
               title="Pensamiento Profundo"
             >
@@ -954,8 +1170,8 @@ export default function App() {
             </button>
 
             {/* Selector de Modelos */}
-            <button 
-              onClick={() => setShowModelos(!showModelos)} 
+            <button
+              onClick={() => setShowModelos(!showModelos)}
               className="px-2.5 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 shadow-sm rounded-xl hover:bg-slate-50 transition-all flex items-center gap-1"
             >
               {modeloActual} <ChevronDown className="w-3 h-3 text-slate-400" />
@@ -983,11 +1199,11 @@ export default function App() {
 
         {/* --- CONTENIDO CENTRAL DE PANTALLA --- */}
         <main className="flex-1 overflow-y-auto px-4 py-4 flex flex-col items-center justify-between w-full scrollbar-none relative bg-transparent">
-          
+
           {isAmbientMode ? (
             /* ================= MODO AMBIENTE (PANTALLA DE INICIO) ================= */
             <div className="flex-1 flex flex-col items-center justify-center gap-6 max-w-xl mx-auto text-center w-full animate-in fade-in duration-700">
-              
+
               {/* Reloj y Fecha Minimalista Gigante */}
               <div className="flex flex-col items-center gap-1">
                 <span className="text-3xl font-black text-slate-800 tracking-tight">{formattedTime}</span>
@@ -997,7 +1213,7 @@ export default function App() {
               {/* Rostro Central Flotante de Orbis */}
               <div className="my-2 relative flex items-center justify-center">
                 <div className="absolute w-56 h-56 bg-cyan-400/10 blur-[60px] rounded-full pointer-events-none"></div>
-                <OrbisFace emotion={emotion} size="large" />
+                <OrbisFace emotion={emotion} size="large" isMobile={isMobile} />
               </div>
 
               {isMobile ? (
@@ -1007,17 +1223,21 @@ export default function App() {
                   <div className="flex flex-col items-center gap-3 w-full">
                     <button
                       type="button"
-                      onClick={isRecording ? stopRecording : startRecording}
+                      onMouseDown={handleMicPress}
+                      onMouseUp={handleMicRelease}
+                      onMouseLeave={handleMicRelease}
+                      onTouchStart={handleMicPress}
+                      onTouchEnd={handleMicRelease}
                       disabled={isTranscribing || isLoading}
                       className={`w-16 h-16 rounded-full flex items-center justify-center transition-all shadow-lg border border-cyan-400/20 text-white 
-                        ${isRecording 
-                          ? 'bg-red-500 hover:bg-red-600 animate-pulse shadow-[0_0_20px_rgba(239,68,68,0.4)]' 
+                        ${isRecording
+                          ? 'bg-red-500 hover:bg-red-600 animate-pulse shadow-[0_0_20px_rgba(239,68,68,0.4)]'
                           : 'bg-cyan-500 hover:bg-cyan-400 mic-pulse shadow-[0_5px_15px_rgba(34,211,238,0.4)]'}`}
                     >
                       {isRecording ? <MicOff className="w-6 h-6 animate-pulse" /> : <Mic className="w-6 h-6" />}
                     </button>
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
-                      {isRecording ? "Grabando... Toca para detener" : "Toca el micrófono para hablar"}
+                      {isRecording ? "Grabando... Suelta para enviar" : "Mantén presionado para hablar"}
                     </span>
 
                     {/* Onda de sonido en grabación */}
@@ -1036,7 +1256,7 @@ export default function App() {
                   </div>
 
                   {/* Acceso a Teclado */}
-                  <button 
+                  <button
                     onClick={() => setIsKeyboardOpen(true)}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-black/5 hover:bg-black/10 rounded-full text-[10px] font-bold text-slate-500 tracking-wider transition-all"
                   >
@@ -1046,7 +1266,7 @@ export default function App() {
               ) : (
                 /* --- VISTA DESKTOP/WEB: Caja unificada de Teclado + Micrófono --- */
                 <div className="w-full max-w-xl mx-auto flex flex-col gap-3 animate-in fade-in duration-500">
-                  
+
                   {/* Visualización de Ondas de sonido al grabar directamente sobre la caja */}
                   {isRecording && (
                     <div className="flex items-end justify-center gap-1 h-10 mb-1 animate-in fade-in">
@@ -1076,21 +1296,21 @@ export default function App() {
                   )}
 
                   <div className="flex items-center gap-2 bg-white/70 backdrop-blur-2xl p-2.5 rounded-2xl border border-black/5 shadow-lg focus-within:border-cyan-500/30 transition-all">
-                    <button 
+                    <button
                       onClick={() => fileInputRef.current?.click()}
                       className="p-2 text-slate-400 hover:text-cyan-500 transition-all hover:bg-black/5 rounded-xl flex-shrink-0"
                       title="Adjuntar archivo"
                     >
                       <Paperclip className="w-4 h-4" />
                     </button>
-                    
-                    <input 
-                      type="file" 
-                      ref={fileInputRef} 
-                      onChange={handleFileChange} 
-                      className="hidden" 
-                      multiple 
-                      accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv" 
+
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleFileChange}
+                      className="hidden"
+                      multiple
+                      accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv"
                     />
 
                     <textarea
@@ -1113,20 +1333,20 @@ export default function App() {
                       onClick={isRecording ? stopRecording : startRecording}
                       disabled={isTranscribing || isLoading}
                       className={`p-2.5 rounded-xl transition-all flex-shrink-0 
-                        ${isRecording 
-                          ? 'bg-red-500 text-white animate-pulse shadow-md shadow-red-500/20' 
+                        ${isRecording
+                          ? 'bg-red-500 text-white animate-pulse shadow-md shadow-red-500/20'
                           : 'text-slate-400 hover:text-cyan-500 hover:bg-black/5'}`}
                       title={isRecording ? "Detener grabación" : "Grabar voz"}
                     >
                       {isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                     </button>
 
-                    <button 
+                    <button
                       onClick={() => handleSubmit()}
                       disabled={!input.trim() && attachedFiles.length === 0}
                       className={`p-2.5 rounded-xl transition-all flex-shrink-0 
-                        ${(!input.trim() && attachedFiles.length === 0) 
-                          ? 'text-slate-300' 
+                        ${(!input.trim() && attachedFiles.length === 0)
+                          ? 'text-slate-300'
                           : 'bg-cyan-500 hover:bg-cyan-400 text-white shadow-md'}`}
                       title="Enviar consulta"
                     >
@@ -1143,7 +1363,7 @@ export default function App() {
           ) : (
             /* ================= MODO ACTIVO (RESPUESTA DE LA IA) ================= */
             <div className="flex-1 w-full max-w-4xl mx-auto flex flex-col justify-between py-2 space-y-4 animate-in fade-in duration-500">
-              
+
               {/* Header de la Respuesta: Muestra la consulta del usuario en formato tarjeta */}
               {messages.filter(m => m.role === 'user').slice(-1).map((msg) => (
                 <div key={msg.id} className="glass-card p-3 bg-slate-800/5 border-black/5 flex items-center justify-between shadow-sm animate-in slide-in-from-top-2">
@@ -1161,7 +1381,7 @@ export default function App() {
               <div className="flex-grow flex flex-col justify-center w-full">
                 {messages.filter(m => m.role === 'assistant').slice(-1).map((msg) => (
                   <div key={msg.id} className="glass-card p-5 border-white/80 shadow-md flex flex-col gap-4 max-h-[70vh] overflow-y-auto scrollbar-thin">
-                    
+
                     {/* Header del sistema y cara mini en esquina */}
                     <div className="flex justify-between items-center border-b border-black/5 pb-2.5">
                       <div className="flex items-center gap-2">
@@ -1169,7 +1389,7 @@ export default function App() {
                         <span className="text-[9px] font-black uppercase tracking-widest text-cyan-500">ORBIS ANALYTICS</span>
                       </div>
                       <div className="flex items-center gap-3">
-                        <OrbisFace emotion={emotion} size="small" />
+                        <OrbisFace emotion={emotion} size="small" isMobile={isMobile} />
                         {isLoading && <OrbisStatusBubble isLoading={isLoading} newsIndex={newsIndex} newsData={newsData} />}
                       </div>
                     </div>
@@ -1208,7 +1428,7 @@ export default function App() {
                 {/* Indicador de carga cuando la IA procesa la voz o consulta */}
                 {(isLoading || isTranscribing) && (
                   <div className="flex flex-col items-center justify-center p-6 gap-3 animate-in fade-in duration-300 w-full">
-                    <OrbisFace emotion="thinking" size="medium" />
+                    <OrbisFace emotion="thinking" size="medium" isMobile={isMobile} />
                     <OrbisStatusBubble isLoading={isLoading || isTranscribing} newsIndex={newsIndex} newsData={newsData} />
                   </div>
                 )}
@@ -1227,7 +1447,7 @@ export default function App() {
         {isKeyboardOpen && (
           <div className="absolute inset-0 bg-slate-900/10 backdrop-blur-sm z-40 flex items-end justify-center px-4 pb-8 transition-all animate-in fade-in duration-200">
             <div className="glass-panel p-4 w-full max-w-xl shadow-2xl border-white/80 flex flex-col gap-3 animate-in slide-in-from-bottom-6">
-              
+
               <div className="flex justify-between items-center border-b border-black/5 pb-2">
                 <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Entrada por Teclado</span>
                 <button onClick={() => setIsKeyboardOpen(false)} className="p-1 text-slate-400 hover:text-cyan-500 rounded-lg">
@@ -1250,20 +1470,20 @@ export default function App() {
               )}
 
               <div className="flex items-center gap-2 bg-black/5 p-2 rounded-2xl border border-black/5 focus-within:border-cyan-500/30 transition-all">
-                <button 
+                <button
                   onClick={() => fileInputRef.current?.click()}
                   className="p-2 text-slate-400 hover:text-cyan-500 transition-all hover:bg-black/5 rounded-xl flex-shrink-0"
                 >
                   <Paperclip className="w-4 h-4" />
                 </button>
-                
-                <input 
-                  type="file" 
-                  ref={fileInputRef} 
-                  onChange={handleFileChange} 
-                  className="hidden" 
-                  multiple 
-                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv" 
+
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileChange}
+                  className="hidden"
+                  multiple
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv"
                 />
 
                 <textarea
@@ -1281,7 +1501,7 @@ export default function App() {
                   rows={1}
                 />
 
-                <button 
+                <button
                   onClick={() => { handleSubmit(); setIsKeyboardOpen(false); }}
                   disabled={!input.trim() && attachedFiles.length === 0}
                   className={`p-2.5 rounded-xl transition-all flex-shrink-0 ${(!input.trim() && attachedFiles.length === 0) ? 'text-slate-300' : 'bg-cyan-500 hover:bg-cyan-400 text-white shadow-md'}`}
@@ -1297,7 +1517,7 @@ export default function App() {
         {/* --- BARRA DE ACCIÓN INFERIOR (EN MODO ACTIVO) --- */}
         {!isAmbientMode && (
           <footer className="px-4 py-3 bg-white/10 backdrop-blur-md border-t border-black/5 flex items-center justify-between gap-3 z-30">
-            <button 
+            <button
               onClick={handleNewChat}
               className="p-2.5 text-slate-400 hover:text-cyan-500 bg-white border border-slate-200 rounded-xl transition-all shadow-sm flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider"
               title="Regresar a Inicio"
@@ -1313,8 +1533,8 @@ export default function App() {
                   onClick={isRecording ? stopRecording : startRecording}
                   disabled={isTranscribing || isLoading}
                   className={`w-11 h-11 rounded-full flex items-center justify-center transition-all shadow-md border border-cyan-400/10 text-white
-                    ${isRecording 
-                      ? 'bg-red-500 hover:bg-red-600 animate-pulse' 
+                    ${isRecording
+                      ? 'bg-red-500 hover:bg-red-600 animate-pulse'
                       : 'bg-cyan-500 hover:bg-cyan-400 shadow-sm'}`}
                 >
                   {isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -1324,7 +1544,7 @@ export default function App() {
                 </span>
 
                 {/* Botón rápido para cambiar a teclado si es necesario */}
-                <button 
+                <button
                   onClick={() => setIsKeyboardOpen(true)}
                   className="p-2.5 text-slate-400 hover:text-cyan-500 bg-white border border-slate-200 rounded-xl transition-all shadow-sm"
                   title="Escribir"
@@ -1348,9 +1568,9 @@ export default function App() {
                     ))}
                   </div>
                 )}
-                
+
                 <div className="flex items-center gap-2 bg-white/70 backdrop-blur-2xl p-2 rounded-2xl border border-black/5 shadow-sm focus-within:border-cyan-500/30 transition-all">
-                  <button 
+                  <button
                     onClick={() => fileInputRef.current?.click()}
                     className="p-2 text-slate-400 hover:text-cyan-500 transition-all hover:bg-black/5 rounded-xl flex-shrink-0"
                     title="Adjuntar archivo"
@@ -1378,20 +1598,20 @@ export default function App() {
                     onClick={isRecording ? stopRecording : startRecording}
                     disabled={isTranscribing || isLoading}
                     className={`p-2 rounded-xl transition-all flex-shrink-0 
-                      ${isRecording 
-                        ? 'bg-red-500 text-white animate-pulse shadow-sm shadow-red-500/10' 
+                      ${isRecording
+                        ? 'bg-red-500 text-white animate-pulse shadow-sm shadow-red-500/10'
                         : 'text-slate-400 hover:text-cyan-500 hover:bg-black/5'}`}
                     title={isRecording ? "Detener grabación" : "Grabar voz"}
                   >
                     {isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                   </button>
 
-                  <button 
+                  <button
                     onClick={() => handleSubmit()}
                     disabled={!input.trim() && attachedFiles.length === 0}
                     className={`p-2 rounded-xl transition-all flex-shrink-0 
-                      ${(!input.trim() && attachedFiles.length === 0) 
-                        ? 'text-slate-300' 
+                      ${(!input.trim() && attachedFiles.length === 0)
+                        ? 'text-slate-300'
                         : 'bg-cyan-500 hover:bg-cyan-400 text-white shadow-sm'}`}
                     title="Enviar consulta"
                   >

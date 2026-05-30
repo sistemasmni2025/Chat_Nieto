@@ -71,7 +71,7 @@ async def transcribe_audio(file: UploadFile = File(...)):
             except: 
                 pass
 
-@app.post("/speak")
+@app.get("/speak")
 async def text_to_speech(text: str):
     output_filename = f"{uuid.uuid4()}.wav"
     output_path = os.path.join(TEMP_DIR, output_filename)

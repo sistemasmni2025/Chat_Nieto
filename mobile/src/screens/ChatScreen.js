@@ -1,1165 +1,859 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
-  FlatList,
-  KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   ActivityIndicator,
-  Image,
   ScrollView,
   StatusBar,
+  Animated,
+  Easing,
 } from 'react-native';
-import { Plus, Mic, Square, ArrowUp, Camera, FileText, Cloud, Image as ImageIcon, X, Menu, MessageSquare, Clock, Trash2 } from 'lucide-react-native';
-import { Audio } from 'expo-av';
-import { RTCPeerConnection, mediaDevices, RTCSessionDescription } from 'react-native-webrtc';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Mic, Square, X, Bell, Award, Calendar, BarChart2, Table, RotateCw } from 'lucide-react-native';
 import * as Speech from 'expo-speech';
-import * as ImagePicker from 'expo-image-picker';
-import * as DocumentPicker from 'expo-document-picker';
-import Markdown from 'react-native-markdown-display';
+import { Audio } from 'expo-av';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import OrbisFace from '../components/OrbisFace';
-import AnimatedTire from '../components/AnimatedTire';
+import VoiceWave from '../components/VoiceWave';
+import { useVoiceRecording } from '../hooks/useVoiceRecording';
 
-const SERVER_URL = 'http://172.16.71.208:8000'; 
-const VOICE_SERVER_URL = 'http://172.16.71.208:8005'; 
+// ─────────────────────────────────────────────────────────────────────────────
+// CONFIGURACIÓN DE SERVIDORES
+// ─────────────────────────────────────────────────────────────────────────────
+const SERVER_URL      = 'http://172.16.71.208:8000';
+const VOICE_SERVER    = 'http://172.16.71.208:8005';
+
+// Tiempo (ms) de silencio antes de que ORBIS deje de esperar respuesta
+const AUTO_LISTEN_DELAY = 1000;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UTILIDADES
+// ─────────────────────────────────────────────────────────────────────────────
+const cleanText = (t = '') => t.trim().replace(/^[.\s]+|[.\s]+$/g, '');
 
 const ChatScreen = () => {
-  const [messages, setMessages] = useState([]);
-  const [inputText, setInputText] = useState('');
-  const [mode, setMode] = useState('idle'); // idle, listening, processing, speaking
-  const [recording, setRecording] = useState(null); // Usado ahora como indicador booleano o referencia WebRTC
-  const pcRef = useRef(null);
-  const streamRef = useRef(null);
-  const [serverStatus, setServerStatus] = useState('checking'); 
-  const [newsList, setNewsList] = useState([
-    "Tendencia: El sector automotriz en México crece un 15% en exportaciones.",
-    "Dato: Multillantas Nieto refuerza su inventario con tecnología inteligente."
-  ]);
-  const flatListRef = useRef(null);
+  // ── Estados principales ──────────────────────────────────────────────────
+  const [mode, setMode]               = useState('idle');
+  const [serverStatus, setServerStatus] = useState('checking');
+  const [userSpeech, setUserSpeech]   = useState('');
+  const [orbisSpeech, setOrbisSpeech] = useState(
+    'Hola, soy ORBIS. Estoy listo para ayudarte. Presiona el micrófono para comenzar.'
+  );
+  const [visualWidget, setVisualWidget] = useState(null);
+  const [reminders, setReminders]       = useState([]);
+  const [autoListenEnabled, setAutoListenEnabled] = useState(false);
 
-  // Estados multimedia
-  const [attachment, setAttachment] = useState(null); // { type, uri, name, base64 }
-  const [showAttachMenu, setShowAttachMenu] = useState(false);
-  const [showSidebar, setShowSidebar] = useState(false);
-  const [sessions, setSessions] = useState([]); // Historial de chats pasados
+  // Para impedir superposición de ciclos
+  const isBusyRef     = useRef(false);
+  const autoListenRef = useRef(null);
+  const soundRef      = useRef(null);
 
+  // Animación de puntos de carga
+  const dotAnim = useRef(new Animated.Value(0)).current;
+
+  // Hook de voz
+  const { isRecording, isTranscribing, startRecording, stopAndTranscribe, cancelRecording } =
+    useVoiceRecording(VOICE_SERVER);
+
+  // ── Inicialización ───────────────────────────────────────────────────────
   useEffect(() => {
-    loadChatHistory();
-    loadSessions();
     checkServerHealth();
-    fetchNews();
+    loadReminders();
     const interval = setInterval(checkServerHealth, 30000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      Speech.stop();
+      cancelRecording();
+      if (autoListenRef.current) clearTimeout(autoListenRef.current);
+    };
   }, []);
 
-  // Guardar cada vez que cambien los mensajes
+  // Animación continua de puntos
   useEffect(() => {
-    saveChatHistory();
-  }, [messages]);
+    Animated.loop(
+      Animated.timing(dotAnim, {
+        toValue: 1,
+        duration: 1200,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    ).start();
+  }, []);
 
-  const saveChatHistory = async () => {
-    try {
-      await AsyncStorage.setItem('@orbis_messages', JSON.stringify(messages));
-    } catch (e) {
-      console.error('Error al guardar historial:', e);
-    }
-  };
-
-  const loadChatHistory = async () => {
-    try {
-      const saved = await AsyncStorage.getItem('@orbis_messages');
-      if (saved) setMessages(JSON.parse(saved));
-    } catch (e) {
-      console.error('Error al cargar historial:', e);
-    }
-  };
-
-  const saveSessions = async (newSessions) => {
-    try {
-      await AsyncStorage.setItem('@orbis_sessions', JSON.stringify(newSessions));
-    } catch (e) {
-      console.error('Error al guardar sesiones:', e);
-    }
-  };
-
-  const loadSessions = async () => {
-    try {
-      const saved = await AsyncStorage.getItem('@orbis_sessions');
-      if (saved) setSessions(JSON.parse(saved));
-    } catch (e) {
-      console.error('Error al cargar sesiones:', e);
-    }
-  };
-
-  const fetchNews = async () => {
-    try {
-      const resp = await axios.get(`${SERVER_URL}/api/news`);
-      if (resp.data && resp.data.length > 0) setNewsList(resp.data);
-    } catch (e) {
-      console.log("No se pudieron cargar noticias", e);
-    }
-  };
-
+  // ── Servidor ─────────────────────────────────────────────────────────────
   const checkServerHealth = async () => {
     try {
-      const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), 3000);
-      const resp = await fetch(`${VOICE_SERVER_URL}/health`, { signal: controller.signal });
-      clearTimeout(id);
-      const data = await resp.json();
-      if (data.status === 'ok') setServerStatus('online');
-      else setServerStatus('error');
-    } catch (e) {
+      const { status } = await axios.get(`${VOICE_SERVER}/health`, { timeout: 5000 });
+      setServerStatus(status === 200 ? 'online' : 'error');
+    } catch {
       setServerStatus('offline');
     }
   };
 
-  const toggleRecording = async () => {
-    if (recording) {
-      await stopRecording();
-    } else {
-      await startRecording();
-    }
-  };
-
-  const startRecording = async () => {
+  // ── Recordatorios ────────────────────────────────────────────────────────
+  const loadReminders = async () => {
     try {
-      setMode('listening');
-      Speech.stop(); 
-
-      const stream = await mediaDevices.getUserMedia({
-        audio: true,
-        video: false,
-      });
-      streamRef.current = stream;
-
-      const configuration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
-      const pc = new RTCPeerConnection(configuration);
-      pcRef.current = pc;
-
-      stream.getTracks().forEach((track) => {
-        pc.addTrack(track, stream);
-      });
-
-      pc.ontrack = (event) => {
-        if (event.track.kind === 'audio') {
-          console.log('🔊 Audio de Orbis recibido por WebRTC.');
-          setMode('speaking');
-        }
-      };
-
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-
-      // Usar IP de tu servidor Pipecat
-      const SERVER_URL_RTC = 'http://172.16.71.208:8006';
-      const response = await fetch(`${SERVER_URL_RTC}/offer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sdp: offer.sdp,
-          type: offer.type,
-        }),
-      });
-
-      const answer = await response.json();
-      await pc.setRemoteDescription(new RTCSessionDescription(answer));
-
-      setRecording(true);
-    } catch (err) {
-      console.error('Error al iniciar WebRTC:', err);
-      setRecording(null);
-      setMode('idle');
-    }
+      const saved = await AsyncStorage.getItem('@orbis_reminders');
+      if (saved) setReminders(JSON.parse(saved));
+    } catch {}
   };
 
-  const stopRecording = async () => {
-    if (!recording) return;
-    
-    setRecording(null);
-    setMode('processing');
-
-    try {
-      if (pcRef.current) {
-        pcRef.current.close();
-        pcRef.current = null;
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
-        streamRef.current = null;
-      }
-      
-      // En WebRTC puro el servidor habla por el socket, 
-      // pero para UX podemos simular que procesamos.
-      setTimeout(() => setMode('idle'), 3000); 
-
-    } catch (err) {
-      console.error('Error al detener WebRTC:', err);
-      setMode('idle');
-    }
+  const saveReminder = async (event, time) => {
+    const newRem = { id: Date.now().toString(), event, time, active: true };
+    const updated = [newRem, ...reminders];
+    setReminders(updated);
+    await AsyncStorage.setItem('@orbis_reminders', JSON.stringify(updated)).catch(() => {});
   };
 
-  const handleVoiceInput = async (uri) => {
-    // Ya no se usa para WebRTC, el audio viaja solo.
-  };
-
-  // ----- FUNCIONES MULTIMEDIA -----
-  const handleOpenCamera = async () => {
-    try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (permission.status !== 'granted') {
-        alert('Se necesita permiso para acceder a la cámara');
-        return;
-      }
-      
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: false,
-        quality: 0.8,
-        base64: true,
-      });
-
-      if (!result.canceled) {
-        setAttachment({
-          type: 'image',
-          uri: result.assets[0].uri,
-          name: 'foto_capturada.jpg',
-          base64: result.assets[0].base64
-        });
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleOpenGallery = async () => {
-    setShowAttachMenu(false);
-    try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (permission.status !== 'granted') {
-        alert('Se necesita permiso para acceder a la galería');
-        return;
-      }
-      
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: false,
-        quality: 0.8,
-        base64: true,
-      });
-
-      if (!result.canceled) {
-        setAttachment({
-          type: 'image',
-          uri: result.assets[0].uri,
-          name: 'imagen_galeria.jpg',
-          base64: result.assets[0].base64
-        });
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handlePickDocument = async () => {
-    setShowAttachMenu(false);
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: '*/*',
-        copyToCacheDirectory: true
-      });
-
-      if (result.canceled === false && result.assets && result.assets.length > 0) {
-        setAttachment({
-          type: 'document',
-          uri: result.assets[0].uri,
-          name: result.assets[0].name
-        });
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-  // -------------------------------
-
-  const handleSendText = () => {
-    if (inputText.trim() === '' && !attachment) return;
-    sendMessage(inputText.trim(), attachment);
-    setInputText('');
-    setAttachment(null);
-  };
-
-  const sendMessage = async (text, attach = null) => {
-    if (!text && !attach) return;
-
-    // Mensaje visual en el chat (Incluye marca si mandó archivo)
-    let displayMsg = text;
-    if (attach) {
-      const isImg = attach.type === 'image';
-      displayMsg = text ? `${text}\n\n*[Adjunto: ${attach.name}]*` : `*[Adjunto: ${attach.name}]*`;
-    }
-
-    const userMsg = { id: Date.now().toString(), text: displayMsg, sender: 'user', timestamp: new Date(), attachment: attach?.uri };
-
-    const thinkingMsg = { 
-      id: 'thinking_msg', 
-      isThinking: true, 
-      sender: 'bot', 
-      newsText: newsList[Math.floor(Math.random() * newsList.length)] 
-    };
-
-    setMessages(prev => [...prev, userMsg, thinkingMsg]);
-    setMode('processing');
-    
-    try {
-      const payload = { 
-        mensaje: text || '¿Qué ves en la imagen?',
-        historial: messages.map(m => ({ role: m.sender === 'user' ? 'user' : 'assistant', content: m.text })),
-        modelo: "Razonamiento"
-      };
-      
-      if (attach && attach.base64) {
-        payload.image_base64 = attach.base64;
-      }
-
-      console.log("🚀 Enviando a ORBIS:", `${SERVER_URL}/api/chat`);
-      const response = await axios.post(`${SERVER_URL}/api/chat`, payload);
-      console.log("✅ Respuesta recibida:", response.data);
-      
-      let botText = response.data.mensaje || '';
-      
-      // Renderizar datos tabulares en Markdown
-      if (response.data.datos && response.data.datos.length > 0) {
-        const datos = response.data.datos;
-        const limit = Math.min(datos.length, 50); // Limitar renderizado en móvil
-        const keys = Object.keys(datos[0]);
-        
-        let mdTable = '\n\n| ' + keys.join(' | ') + ' |\n';
-        mdTable += '| ' + keys.map(() => '---').join(' | ') + ' |\n';
-        
-        for(let i=0; i<limit; i++) {
-           mdTable += '| ' + keys.map(k => String(datos[i][k]).replace(/\|/g, '-')).join(' | ') + ' |\n';
-        }
-        
-        if (datos.length > limit) {
-           mdTable += `\n\n*... y ${datos.length - limit} registros más (ocultos por rendimiento móvil).*`;
-        }
-        
-        botText += mdTable;
-      }
-
-      if (!botText.trim()) botText = 'No encontré resultados para tu consulta en la base de datos.';
-      
-      const botMsg = { id: (Date.now()+1).toString(), text: botText.trim(), sender: 'bot', timestamp: new Date() };
-      setMessages(prev => [...prev.filter(m => m.id !== 'thinking_msg'), botMsg]);
-      playBotVoice(botText);
-    } catch (err) {
-      console.error('Error en Chat:', err);
-      setMessages(prev => prev.filter(m => m.id !== 'thinking_msg'));
-      setMode('idle');
-    }
-  };
-  const handleNewChat = async () => {
-    if (messages.length > 0) {
-      // Guardar la sesión actual antes de limpiar
-      const firstMsg = messages.find(m => m.sender === 'user')?.text || 'Consulta sin título';
-      const newSession = {
-        id: Date.now().toString(),
-        title: firstMsg.substring(0, 25) + (firstMsg.length > 25 ? '...' : ''),
-        date: new Date().toLocaleDateString(),
-        messages: [...messages]
-      };
-      const updatedSessions = [newSession, ...sessions].slice(0, 10); // Guardar últimas 10
-      setSessions(updatedSessions);
-      await saveSessions(updatedSessions);
-    }
-    
-    setMessages([]);
-    await AsyncStorage.removeItem('@orbis_messages');
-    setShowSidebar(false);
-    setAttachment(null);
-    setInputText('');
-  };
-
-  const handleSelectSession = (session) => {
-    setMessages(session.messages);
-    setShowSidebar(false);
-  };
-
-  const handleDeleteSession = async (sessionId) => {
-    const updatedSessions = sessions.filter(s => s.id !== sessionId);
-    setSessions(updatedSessions);
-    await saveSessions(updatedSessions);
-  };
-
-  const playBotVoice = (text) => {
+  // ── TTS (habla de ORBIS) ─────────────────────────────────────────────────
+  const speakResponse = useCallback(async (text, onComplete) => {
     setMode('speaking');
-    Speech.speak(text, {
-      language: 'es-MX',
-      rate: 1.0,
-      onDone: () => setMode('idle'),
-      onStopped: () => setMode('idle'),
-      onError: (e) => {
-        console.error("Error TTS Nativo:", e);
-        setMode('idle');
+    setOrbisSpeech(text);
+    Speech.stop();
+
+    try {
+      // 1. Detener cualquier audio en reproducción previa
+      if (soundRef.current) {
+        try {
+          await soundRef.current.unloadAsync();
+        } catch (e) {}
+        soundRef.current = null;
       }
-    });
+
+      // 2. Configurar el modo de audio para reproducción
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+        staysActiveInBackground: false,
+      });
+
+      // 3. Generar la URL de streaming del servidor de voz Piper (GET)
+      const audioUrl = `${VOICE_SERVER}/speak?text=${encodeURIComponent(text)}`;
+      console.log('🔊 Iniciando streaming de voz neural desde:', audioUrl);
+
+      // 4. Cargar y reproducir el audio con expo-av
+      const { sound } = await Audio.Sound.createAsync(
+        { uri: audioUrl },
+        { shouldPlay: true },
+        (status) => {
+          if (status.didJustFinish) {
+            setMode('idle');
+            // Limpiar recurso
+            sound.unloadAsync().catch(() => {});
+            soundRef.current = null;
+            if (onComplete) onComplete();
+          }
+        }
+      );
+
+      soundRef.current = sound;
+
+    } catch (err) {
+      console.warn('⚠️ No se pudo reproducir la voz neural del servidor, usando fallback robótico:', err.message);
+      
+      // Fallback robusto al motor de voz robótico local del teléfono (expo-speech)
+      Speech.speak(text, {
+        language: 'es-MX',
+        rate: 1.05,
+        pitch: 1.0,
+        onDone: () => {
+          setMode('idle');
+          if (onComplete) onComplete();
+        },
+        onStopped: () => {
+          setMode('idle');
+          if (onComplete) onComplete();
+        },
+        onError: () => {
+          setMode('idle');
+          if (onComplete) onComplete();
+        },
+      });
+    }
+  }, [VOICE_SERVER]);
+
+  // ── Ciclo principal de voz ───────────────────────────────────────────────
+  const runVoiceCycle = useCallback(async () => {
+    if (isBusyRef.current) return;
+    isBusyRef.current = true;
+
+    try {
+      // 1. ESCUCHAR
+      const started = await startRecording();
+      if (!started) {
+        isBusyRef.current = false;
+        return;
+      }
+      setMode('listening');
+      setUserSpeech('Escuchando...');
+
+    } catch (err) {
+      console.error('❌ runVoiceCycle start error:', err);
+      isBusyRef.current = false;
+    }
+  }, [startRecording]);
+
+  const finishVoiceCycle = useCallback(async () => {
+    if (!isRecording) return;
+
+    // 2. TRANSCRIBIR
+    setMode('processing');
+    setUserSpeech('Transcribiendo...');
+
+    const text = await stopAndTranscribe();
+    const cleaned = cleanText(text || '');
+
+    if (!cleaned || cleaned === '.') {
+      setUserSpeech('No escuché nada.');
+      setOrbisSpeech('No logré escuchar tu voz. Presiona el micrófono e intenta de nuevo.');
+      setMode('idle');
+      isBusyRef.current = false;
+      return;
+    }
+
+    setUserSpeech(cleaned);
+    setOrbisSpeech('Analizando consulta...');
+
+    const lower = cleaned.toLowerCase();
+
+    // ── Procesador de Recordatorios ──────────────────────────────────────
+    if (lower.includes('recuerda') || lower.includes('recordatorio') || lower.includes('agenda') || lower.includes('agendar')) {
+      const timeMatch  = cleaned.match(/(?:a las|las)\s+(\d{1,2}(?::\d{2})?\s*(?:pm|am|de la tarde|de la mañana|tarde|mañana)?)/i);
+      const eventMatch = cleaned.match(/(?:recuérdame|recordatorio para|agendar|agenda)\s+(.*?)(?:\s+a las|\s+las|\s+hoy|\s+mañana|$)/i);
+
+      const event = (eventMatch && eventMatch[1].trim().length > 2) ? eventMatch[1].trim() : 'Revisión general';
+      const time  = timeMatch ? timeMatch[1].toUpperCase() : '6:00 PM';
+
+      await saveReminder(event, time);
+      setVisualWidget({ type: 'reminder', event, time });
+
+      const msg = `Agendado: "${event}" a las ${time}.`;
+      speakResponse(msg, () => scheduleAutoListen());
+      isBusyRef.current = false;
+      return;
+    }
+
+    // ── Procesador de Comparativas ───────────────────────────────────────
+    if (lower.includes('compara') || lower.includes('comparativa') || lower.includes('costco') || lower.includes('precio fuera')) {
+      const brand = lower.includes('michelin') ? 'Michelin Primacy 4' :
+                    lower.includes('bridgestone') ? 'Bridgestone Ecopia' :
+                    'Llanta Premium 205/55R16';
+      const compData = { brand, local: 2450, costco: 2750, goodyear: 2890 };
+      setVisualWidget({ type: 'comparison', data: compData });
+
+      const msg = `He comparado precios para ${brand}. En Nieto: $2,450. En Costco: $2,750. En Goodyear: $2,890. ¡Nieto te ofrece el mejor precio!`;
+      speakResponse(msg, () => scheduleAutoListen());
+      isBusyRef.current = false;
+      return;
+    }
+
+    // ── Consulta al cerebro local ────────────────────────────────────────
+    try {
+      const chatResp = await axios.post(`${SERVER_URL}/api/chat`, {
+        mensaje:   cleaned,
+        historial: [],
+        modelo:    'OrbisMobile',
+      }, {
+        headers: { 'Connection': 'close' },
+        timeout: 22000,
+      });
+
+      const botText = chatResp.data?.mensaje || '';
+      const datos   = chatResp.data?.datos   || [];
+      const sqlGen  = chatResp.data?.sql_generado;
+
+      if (!botText || botText.toLowerCase().includes('error postgres')) {
+        const fallback = 'No logré obtener esa información. ¿Puedes reformular tu pregunta?';
+        setVisualWidget(null);
+        speakResponse(fallback, () => scheduleAutoListen());
+        isBusyRef.current = false;
+        return;
+      }
+
+      // Selección de widget
+      if (datos.length > 0 && sqlGen) {
+        if (datos.length === 1) {
+          setVisualWidget({ type: 'kpi', data: datos[0] });
+        } else if (lower.includes('tabla') || lower.includes('lista')) {
+          setVisualWidget({ type: 'table', data: datos });
+        } else {
+          setVisualWidget({ type: 'chart', data: datos });
+        }
+      } else {
+        setVisualWidget(null);
+      }
+
+      speakResponse(botText, () => scheduleAutoListen());
+
+    } catch (err) {
+      console.error('❌ Error en /api/chat:', err.message);
+      const errMsg = err.code === 'ECONNABORTED'
+        ? 'El servidor tardó demasiado en responder. Intenta de nuevo.'
+        : 'Hubo un problema de conexión con el cerebro de ORBIS.';
+      setVisualWidget(null);
+      speakResponse(errMsg, () => scheduleAutoListen());
+    }
+
+    isBusyRef.current = false;
+  }, [isRecording, stopAndTranscribe, speakResponse]);
+
+  // ── Auto-escucha continua ────────────────────────────────────────────────
+  const scheduleAutoListen = useCallback(() => {
+    if (!autoListenEnabled) return;
+    autoListenRef.current = setTimeout(() => {
+      isBusyRef.current = false;
+      runVoiceCycle();
+    }, AUTO_LISTEN_DELAY);
+  }, [autoListenEnabled, runVoiceCycle]);
+
+  // ── Botón de micrófono ───────────────────────────────────────────────────
+  const handleMicPress = async () => {
+    if (mode === 'speaking') {
+      Speech.stop();
+      setMode('idle');
+      isBusyRef.current = false;
+      return;
+    }
+
+    if (isRecording) {
+      await finishVoiceCycle();
+    } else {
+      isBusyRef.current = false;
+      await runVoiceCycle();
+    }
   };
 
-  const renderMessage = ({ item }) => {
-    const isBot = item.sender === 'bot';
-    
-    if (isBot) {
-      if (item.isThinking) {
-        return (
-          <View style={styles.botMessageContainer}>
-            <View style={styles.botAvatar}>
-              <OrbisFace mode="processing" size={38} />
-            </View>
-            <View style={[styles.botBubble, styles.thinkingBubble]}>
-              <View style={styles.thinkingHeader}>
-                <View style={styles.thinkingDotBlue} />
-                <Text style={styles.thinkingTitle}>PENSANDO...</Text>
-              </View>
-              <Text style={styles.thinkingNews}>{item.newsText}</Text>
-            </View>
-          </View>
-        );
-      }
-
-      const isLastMessage = messages[messages.length - 1].id === item.id;
-      const shouldRoll = isLastMessage && (mode === 'speaking');
-
-      return (
-        <View style={styles.botMessageContainer}>
-          <View style={styles.botAvatar}>
-            <AnimatedTire size={26} color="#0284C7" isRolling={shouldRoll} />
-          </View>
-          <View style={styles.botBubble}>
-            <Markdown 
-              style={markdownStyles}
-              rules={{
-                table: (node, children, parent, styles) => (
-                  <ScrollView horizontal key={node.key} showsHorizontalScrollIndicator={false}>
-                    <View>{children}</View>
-                  </ScrollView>
-                ),
-              }}
-            >
-              {item.text}
-            </Markdown>
-          </View>
-        </View>
-      );
+  // ── Toggle modo manos libres ─────────────────────────────────────────────
+  const toggleAutoListen = () => {
+    const next = !autoListenEnabled;
+    setAutoListenEnabled(next);
+    if (!next && autoListenRef.current) {
+      clearTimeout(autoListenRef.current);
     }
+  };
+
+  // ── Colores del micrófono ────────────────────────────────────────────────
+  const getMicColor = () => {
+    if (mode === 'listening')   return '#EF4444';
+    if (mode === 'processing')  return '#A855F7';
+    if (mode === 'speaking')    return '#10B981';
+    return '#0284C7';
+  };
+
+  const getMicLabel = () => {
+    if (mode === 'listening')   return 'TOCA PARA ENVIAR';
+    if (mode === 'processing')  return 'ANALIZANDO...';
+    if (mode === 'speaking')    return 'TOCA PARA SILENCIAR';
+    return 'TOCA PARA HABLAR';
+  };
+
+  // ── Dot opacity animation ────────────────────────────────────────────────
+  const dot1Opacity = dotAnim.interpolate({ inputRange: [0, 0.33, 0.66, 1], outputRange: [0.3, 1, 0.3, 0.3] });
+  const dot2Opacity = dotAnim.interpolate({ inputRange: [0, 0.33, 0.66, 1], outputRange: [0.3, 0.3, 1, 0.3] });
+  const dot3Opacity = dotAnim.interpolate({ inputRange: [0, 0.33, 0.66, 1], outputRange: [0.3, 0.3, 0.3, 1] });
+
+  // ── Render widgets ───────────────────────────────────────────────────────
+  const renderWidget = () => {
+    if (!visualWidget) return null;
+    const { type, data, event, time } = visualWidget;
 
     return (
-      <View style={styles.userMessageContainer}>
-        <View style={styles.userBubble}>
-          {item.attachment && (
-            <Image source={{ uri: item.attachment }} style={styles.chatImage} />
-          )}
-          <Text style={styles.userMsgText}>{item.text}</Text>
+      <View style={styles.widgetWrapper}>
+        <View style={styles.widgetCard}>
+          {/* Header */}
+          <View style={styles.widgetHeader}>
+            <View style={styles.widgetTitleGroup}>
+              {type === 'chart'      && <BarChart2  size={14} color="#22d3ee" />}
+              {type === 'table'      && <Table      size={14} color="#22d3ee" />}
+              {type === 'kpi'        && <Award      size={14} color="#22d3ee" />}
+              {type === 'reminder'   && <Calendar   size={14} color="#fdba74" />}
+              {type === 'comparison' && <RotateCw   size={14} color="#22d3ee" />}
+              <Text style={styles.widgetTitle}>
+                {type === 'chart'      ? 'Análisis Gráfico' :
+                 type === 'table'      ? 'Tabla de Datos'   :
+                 type === 'kpi'        ? 'Indicador KPI'    :
+                 type === 'reminder'   ? 'Recordatorio'     :
+                 'Comparador de Precios'}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => setVisualWidget(null)} style={styles.closeBtn}>
+              <X size={14} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Body */}
+          <View style={styles.widgetBody}>
+
+            {type === 'reminder' && (
+              <View style={styles.reminderRow}>
+                <View style={styles.bellBox}>
+                  <Bell size={22} color="#fdba74" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.reminderEvent} numberOfLines={1}>{event}</Text>
+                  <Text style={styles.reminderTime}>⏰ {time}</Text>
+                </View>
+                <View style={styles.pill}>
+                  <Text style={styles.pillText}>Activo</Text>
+                </View>
+              </View>
+            )}
+
+            {type === 'comparison' && data && (
+              <View>
+                <Text style={styles.compBrand}>{data.brand}</Text>
+                {[['Nieto (Interno)', data.local, '#22d3ee'], ['Costco', data.costco, '#F8FAFC'], ['Goodyear', data.goodyear, '#F8FAFC']].map(([label, val, color]) => (
+                  <View key={label} style={styles.compRow}>
+                    <Text style={styles.compLabel}>{label}</Text>
+                    <Text style={[styles.compVal, { color }]}>${val} MXN</Text>
+                  </View>
+                ))}
+                <Text style={styles.savingsTag}>🎉 Ahorro hasta ${data.goodyear - data.local} pesos vs competencia</Text>
+              </View>
+            )}
+
+            {type === 'kpi' && data && (
+              <View style={styles.kpiBody}>
+                <Text style={styles.kpiLabel}>{Object.keys(data)[0]?.toUpperCase()}</Text>
+                <Text style={styles.kpiValue}>
+                  {typeof Object.values(data)[0] === 'number' && Object.values(data)[0] > 1000
+                    ? `$${Object.values(data)[0].toLocaleString()}`
+                    : String(Object.values(data)[0] ?? '-')}
+                </Text>
+                <Text style={styles.kpiTrend}>🟢 Métrica consultada correctamente</Text>
+              </View>
+            )}
+
+            {type === 'table' && Array.isArray(data) && (
+              <ScrollView style={styles.tableScroll}>
+                {data.slice(0, 12).map((row, i) => (
+                  <View key={i} style={styles.tableRow}>
+                    <Text style={styles.cellLeft} numberOfLines={1}>{String(Object.values(row)[0] ?? '')}</Text>
+                    <Text style={styles.cellRight}>
+                      {typeof Object.values(row)[1] === 'number'
+                        ? Object.values(row)[1].toLocaleString()
+                        : String(Object.values(row)[1] ?? '')}
+                    </Text>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+
+            {type === 'chart' && Array.isArray(data) && (() => {
+              const sample  = data[0] || {};
+              let labelKey  = Object.keys(sample)[0];
+              let valKey    = Object.keys(sample)[1] || labelKey;
+              for (const k of Object.keys(sample)) {
+                if (typeof sample[k] === 'number') valKey = k; else labelKey = k;
+              }
+              const limited = data.slice(0, 5);
+              const maxVal  = Math.max(...limited.map(d => Number(d[valKey]) || 1), 1);
+              return (
+                <View>
+                  {limited.map((item, i) => {
+                    const label = String(item[labelKey] || '').substring(0, 14);
+                    const val   = Number(item[valKey]) || 0;
+                    const pct   = Math.min((val / maxVal) * 100, 100);
+                    return (
+                      <View key={i} style={styles.chartRow}>
+                        <Text style={styles.chartLabel} numberOfLines={1}>{label}</Text>
+                        <View style={styles.barTrack}>
+                          <View style={[styles.barFill, { width: `${pct}%` }]} />
+                        </View>
+                        <Text style={styles.chartVal}>{val > 1000 ? `$${val.toLocaleString()}` : val}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              );
+            })()}
+
+          </View>
         </View>
       </View>
     );
   };
 
+  // ── Render ───────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar hidden={true} />
-      {/* MENU LATERAL (SIDEBAR) */}
-      {showSidebar && (
-        <TouchableOpacity 
-          style={styles.sidebarOverlay} 
-          activeOpacity={1} 
-          onPress={() => setShowSidebar(false)}
-        >
-          <View style={styles.sidebar}>
-            <SafeAreaView style={{ flex: 1 }}>
-              <View style={styles.sidebarHeader}>
-                <TouchableOpacity style={styles.newChatBtn} onPress={handleNewChat}>
-                  <Plus size={20} color="#00C2FF" />
-                  <Text style={styles.newChatBtnText}>Nuevo Chat</Text>
-                </TouchableOpacity>
-              </View>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <StatusBar barStyle="light-content" backgroundColor="#080C16" />
 
-              <Text style={styles.recentTitle}>CONSULTAS RECIENTES</Text>
-              
-              <ScrollView style={styles.recentList}>
-                {messages.length > 0 && (
-                  <TouchableOpacity style={styles.recentItemActive} onPress={() => setShowSidebar(false)}>
-                    <MessageSquare size={18} color="#00C2FF" style={styles.recentIcon} />
-                    <View>
-                      <Text style={styles.recentTextActive} numberOfLines={1}>
-                        {messages.find(m => m.sender === 'user')?.text || 'Chat actual'}
-                      </Text>
-                      <Text style={styles.recentTime}>Ahora (Chat actual)</Text>
-                    </View>
-                  </TouchableOpacity>
-                )}
-
-                {sessions.map((session) => (
-                  <View key={session.id} style={styles.sessionRow}>
-                    <TouchableOpacity 
-                      style={styles.recentItem} 
-                      onPress={() => handleSelectSession(session)}
-                    >
-                      <Clock size={18} color="#94A3B8" style={styles.recentIcon} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.recentText} numberOfLines={1}>{session.title}</Text>
-                        <Text style={styles.recentTime}>{session.date}</Text>
-                      </View>
-                    </TouchableOpacity>
-                    <TouchableOpacity 
-                      style={styles.deleteBtn} 
-                      onPress={() => handleDeleteSession(session.id)}
-                    >
-                      <Trash2 size={16} color="#EF4444" />
-                    </TouchableOpacity>
-                  </View>
-                ))}
-              </ScrollView>
-
-              <View style={styles.sidebarFooter}>
-                <View style={styles.userBadge}>
-                  <Text style={styles.userBadgeText}>MN</Text>
-                </View>
-                <Text style={styles.userName}>Multillantas Nieto</Text>
-              </View>
-            </SafeAreaView>
-          </View>
-        </TouchableOpacity>
-      )}
-
-      <KeyboardAvoidingView 
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
-      >
-        {/* Overlay del Menú de Adjuntos */}
-        {showAttachMenu && (
-          <TouchableOpacity 
-            style={styles.menuOverlay} 
-            activeOpacity={1} 
-            onPress={() => setShowAttachMenu(false)}
-          >
-            <View style={styles.attachMenu}>
-              <TouchableOpacity style={styles.menuItem} onPress={handlePickDocument}>
-                <FileText size={20} color="#64748B" style={styles.menuIcon} />
-                <Text style={styles.menuText}>Subir archivos</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.menuItem} onPress={handlePickDocument}>
-                <Cloud size={20} color="#64748B" style={styles.menuIcon} />
-                <Text style={styles.menuText}>Añadir desde Drive</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.menuItem} onPress={handleOpenGallery}>
-                <ImageIcon size={20} color="#64748B" style={styles.menuIcon} />
-                <Text style={styles.menuText}>Fotos</Text>
-              </TouchableOpacity>
-            </View>
-          </TouchableOpacity>
-        )}
-
-        <View style={styles.header}>
-          <TouchableOpacity style={styles.menuToggle} onPress={() => setShowSidebar(true)}>
-            <Menu size={24} color="#64748B" />
-          </TouchableOpacity>
-          <OrbisFace mode={mode} size={70} />
-          <View style={[styles.headerContent, { marginTop: 12 }]}>
-            <Text style={styles.headerTitle}>O R B I S</Text>
-            <View style={[styles.statusDot, { backgroundColor: serverStatus === 'online' ? '#10B981' : '#EF4444' }]} />
-          </View>
-          <Text style={styles.headerSubtitle}>INTELIGENCIA ARTIFICIAL NIETO</Text>
+      {/* ── HEADER ── */}
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <Text style={styles.headerTitle}>O R B I S</Text>
+          <View style={[styles.statusDot, {
+            backgroundColor: serverStatus === 'online' ? '#10B981' :
+                             serverStatus === 'checking' ? '#F59E0B' : '#EF4444'
+          }]} />
         </View>
 
-        <FlatList
-          ref={flatListRef}
-          data={messages}
-          renderItem={renderMessage}
-          keyExtractor={item => item.id}
-          contentContainerStyle={styles.list}
-          onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-          onLayout={() => flatListRef.current?.scrollToEnd({ animated: true })}
-        />
+        {/* Botón modo manos libres */}
+        <TouchableOpacity
+          style={[styles.autoBtn, autoListenEnabled && styles.autoBtnActive]}
+          onPress={toggleAutoListen}
+          activeOpacity={0.8}
+        >
+          <Text style={[styles.autoBtnText, autoListenEnabled && styles.autoBtnTextActive]}>
+            {autoListenEnabled ? '🎙 MANOS LIBRES ON' : '🔇 MANOS LIBRES'}
+          </Text>
+        </TouchableOpacity>
+      </View>
 
-        {mode === 'listening' && (
-          <View style={styles.listeningContainer}>
-            <View style={styles.pulsingDot} />
-            <Text style={styles.listeningText}>Escuchando...</Text>
-          </View>
-        )}
+      {/* ── AVATAR ── */}
+      <View style={styles.avatarContainer}>
+        {/* Glow ring reactivo al estado */}
+        <View style={[styles.glowRing, { borderColor: getMicColor(), opacity: mode !== 'idle' ? 0.25 : 0.1 }]} />
+        <OrbisFace mode={mode} size={250} />
+      </View>
 
-        <View style={styles.inputArea}>
-          <View style={styles.megaPill}>
-            
-            {/* Vista Previa del Adjunto */}
-            {attachment && (
-              <View style={styles.attachmentPreview}>
-                <View style={styles.attachmentIconBox}>
-                  {attachment.type === 'image' ? (
-                    <Image source={{ uri: attachment.uri }} style={styles.previewImage} />
-                  ) : (
-                    <FileText size={24} color="#0284C7" />
-                  )}
-                </View>
-                <Text style={styles.attachmentName} numberOfLines={1}>{attachment.name}</Text>
-                <TouchableOpacity style={styles.removeAttachBtn} onPress={() => setAttachment(null)}>
-                  <X size={14} color="#EF4444" />
-                </TouchableOpacity>
-              </View>
-            )}
-
-            <TextInput
-              style={styles.input}
-              placeholder="Escribe tu consulta para ORBIS..."
-              placeholderTextColor="#94A3B8"
-              value={inputText}
-              onChangeText={setInputText}
-              multiline
-              maxLength={1000}
-            />
-
-            <View style={styles.pillBottomRow}>
-              <View style={styles.utilGroupLeft}>
-                <TouchableOpacity style={styles.utilBtn} onPress={() => setShowAttachMenu(!showAttachMenu)}>
-                  <Plus size={22} color="#64748B" />
-                </TouchableOpacity>
-                <TouchableOpacity 
-                  style={styles.utilBtn}
-                  onPress={toggleRecording}
-                  disabled={mode === 'processing'}
-                >
-                  {recording ? (
-                    <Square size={22} color="#EF4444" />
-                  ) : (
-                    <Mic size={22} color={mode === 'processing' ? '#CBD5E1' : '#64748B'} />
-                  )}
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.utilBtn} onPress={handleOpenCamera}>
-                  <Camera size={22} color="#64748B" />
-                </TouchableOpacity>
-              </View>
-
-              {inputText.trim().length > 0 || attachment ? (
-                <TouchableOpacity 
-                  style={styles.actionBtnSendActive}
-                  onPress={handleSendText}
-                  disabled={mode === 'processing'}
-                  activeOpacity={0.7}
-                >
-                  <ArrowUp size={20} color="#fff" />
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.actionBtnSendIdle}>
-                  <ArrowUp size={20} color="#CBD5E1" />
+      {/* ── SUBTÍTULOS DINÁMICOS ── */}
+      <View style={styles.captionArea}>
+        {(mode === 'listening' || mode === 'processing') && (
+          <View style={styles.captionCard}>
+            <Text style={styles.captionLabel}>
+              {mode === 'listening' ? '🎤  TÚ' : '🧠  ORBIS PROCESANDO'}
+            </Text>
+            <View style={styles.captionRow}>
+              <Text style={styles.captionText} numberOfLines={2}>
+                {mode === 'listening' ? 'Escuchando...' : (userSpeech || 'Procesando...')}
+              </Text>
+              {mode === 'processing' && (
+                <View style={styles.dotsRow}>
+                  <Animated.View style={[styles.dot, { opacity: dot1Opacity }]} />
+                  <Animated.View style={[styles.dot, { opacity: dot2Opacity }]} />
+                  <Animated.View style={[styles.dot, { opacity: dot3Opacity }]} />
                 </View>
               )}
             </View>
           </View>
-          
-          <Text style={styles.footerBrand}>ORBIS | MOTOR DE INTELIGENCIA NIETO</Text>
-        </View>
-      </KeyboardAvoidingView>
+        )}
+
+        {mode === 'speaking' && (
+          <View style={[styles.captionCard, styles.captionCardSpeaking]}>
+            <Text style={styles.captionLabel}>🔊  ORBIS</Text>
+            <Text style={styles.captionText} numberOfLines={3}>{orbisSpeech}</Text>
+          </View>
+        )}
+
+        {mode === 'idle' && orbisSpeech !== '' && !isRecording && !isTranscribing && (
+          <View style={[styles.captionCard, styles.captionCardIdle]}>
+            <Text style={styles.captionText} numberOfLines={3}>{orbisSpeech}</Text>
+          </View>
+        )}
+      </View>
+
+      {/* ── WIDGET VISUAL ── */}
+      {renderWidget()}
+
+      {/* ── ONDA DE VOZ NEON ── */}
+      <VoiceWave mode={mode} />
+ 
+      {/* ── CONTROLES ── */}
+      <View style={styles.controlsContainer}>
+        <TouchableOpacity
+          style={[
+            styles.micButton,
+            { backgroundColor: getMicColor(), shadowColor: getMicColor() }
+          ]}
+          onPress={handleMicPress}
+          disabled={mode === 'processing'}
+          activeOpacity={0.85}
+          id="mic-button-main"
+        >
+          {mode === 'processing' ? (
+            <ActivityIndicator size="large" color="#FFFFFF" />
+          ) : mode === 'listening' ? (
+            <Square size={30} color="#FFFFFF" fill="#FFFFFF" />
+          ) : (
+            <Mic size={32} color="#FFFFFF" />
+          )}
+        </TouchableOpacity>
+
+        <Text style={styles.micLabel}>{getMicLabel()}</Text>
+
+        {userSpeech !== '' && userSpeech !== 'Escuchando...' && (
+          <View style={styles.userBubble}>
+            <Text style={styles.userBubbleLabel}>Tú:</Text>
+            <Text style={styles.userBubbleText} numberOfLines={2}>{userSpeech}</Text>
+          </View>
+        )}
+      </View>
+
+      {/* ── FOOTER ── */}
+      <Text style={styles.footer}>ORBIS · MOTOR DE INTELIGENCIA NIETO</Text>
     </SafeAreaView>
   );
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// ESTILOS
+// ─────────────────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#080C16',
+    justifyContent: 'space-between',
   },
-  // --- ESTILOS SIDEBAR ---
-  sidebarOverlay: {
-    position: 'absolute',
-    top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.3)',
-    zIndex: 1000,
-  },
-  sidebar: {
-    width: '80%',
-    height: '100%',
-    backgroundColor: '#F8FAFC',
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 5, height: 0 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 10,
-  },
-  sidebarHeader: {
-    marginBottom: 30,
-  },
-  newChatBtn: {
+
+  // ── Header ──────────────────────────────────────────────────────────────
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 12,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: Platform.OS === 'android' ? 8 : 4,
+    paddingBottom: 8,
   },
-  newChatBtnText: {
-    marginLeft: 10,
-    color: '#00C2FF',
-    fontWeight: '700',
-    fontSize: 16,
-  },
-  recentTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#94A3B8',
-    letterSpacing: 1.5,
-    marginBottom: 15,
-  },
-  recentList: {
-    flex: 1,
-  },
-  recentItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    flex: 1,
-  },
-  sessionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  deleteBtn: {
-    padding: 10,
-  },
-  recentItemActive: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    backgroundColor: '#EBF4F6',
-    borderRadius: 12,
-    borderLeftWidth: 3,
-    borderLeftColor: '#00C2FF',
-    marginBottom: 8,
-  },
-  recentIcon: {
-    marginRight: 15,
-  },
-  recentText: {
-    fontSize: 14,
-    color: '#64748B',
-    fontWeight: '500',
-  },
-  recentTextActive: {
-    fontSize: 14,
-    color: '#0284C7',
-    fontWeight: '600',
-  },
-  recentTime: {
-    fontSize: 10,
-    color: '#94A3B8',
-    marginTop: 2,
-  },
-  sidebarFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingTop: 20,
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-  },
-  userBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: '#D1E9F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  userBadgeText: {
-    color: '#00C2FF',
-    fontWeight: '800',
-    fontSize: 12,
-  },
-  userName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#1E293B',
-  },
-  menuToggle: {
-    position: 'absolute',
-    left: 20,
-    top: 5,
-    padding: 10,
-  },
-  // --- FIN SIDEBAR ---
-  header: { 
-    paddingTop: Platform.OS === 'android' ? 45 : 15, 
-    paddingBottom: 15, 
-    backgroundColor: '#EBF4F6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.03)'
-  },
-  headerContent: {
+  headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  headerTitle: { 
-    color: '#0284C7',
-    fontSize: 22, 
+  headerTitle: {
+    fontSize: 20,
     fontWeight: '900',
-    letterSpacing: 4
+    color: '#0284C7',
+    letterSpacing: 6,
   },
-  headerSubtitle: {
-    color: '#38BDF8',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 2,
-    marginTop: 4
-  },
-  statusDot: { 
-    width: 6, 
-    height: 6, 
-    borderRadius: 3, 
-    marginLeft: 8,
-  },
-  list: { 
-    padding: 15, 
-    paddingBottom: 40 
-  },
-  
-  // Burbujas
-  userMessageContainer: {
-    alignSelf: 'flex-end',
-    marginBottom: 20,
-    maxWidth: '85%',
-  },
-  userBubble: { 
-    backgroundColor: '#0284C7',
-    padding: 16,
-    borderRadius: 24,
-    borderBottomRightRadius: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  userMsgText: { 
-    color: '#FFFFFF', 
-    fontSize: 16,
-    lineHeight: 24
-  },
-  chatImage: {
-    width: 200,
-    height: 200,
-    borderRadius: 12,
-    marginBottom: 10,
-  },
-  
-  botMessageContainer: {
-    flexDirection: 'row',
-    alignSelf: 'flex-start',
-    marginBottom: 28,
-    maxWidth: '90%',
-  },
-  botAvatar: {
-    marginRight: 10,
-    marginTop: 2,
-  },
-  botBubble: { 
-    flex: 1,
-  },
-  thinkingBubble: {
-    backgroundColor: '#F8FAFC',
-    padding: 16,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  thinkingHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  thinkingDotBlue: {
+  statusDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#38BDF8',
-    marginRight: 8,
+    marginLeft: 10,
   },
-  thinkingTitle: {
-    color: '#0F172A',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 2,
-  },
-  thinkingNews: {
-    color: '#EA580C', // Naranja vibrante para el texto de tendencia
-    fontSize: 14,
-    fontWeight: '600',
-    lineHeight: 20,
-  },
-  
-  // Estados
-  listeningContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-  },
-  pulsingDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#EF4444',
-    marginRight: 8
-  },
-  listeningText: {
-    color: '#EF4444',
-    fontSize: 14,
-    fontWeight: '600'
-  },
-
-  // Menú Flotante de Adjuntos
-  menuOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.1)',
-    zIndex: 100,
-  },
-  attachMenu: {
-    position: 'absolute',
-    bottom: 120, // Altura estimada arriba de la barra
-    left: 20,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    paddingVertical: 10,
-    paddingHorizontal: 15,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 10,
-    minWidth: 200,
-  },
-  menuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-  },
-  menuIcon: {
-    marginRight: 12,
-  },
-  menuText: {
-    fontSize: 15,
-    color: '#334155',
-    fontWeight: '500',
-  },
-
-  // Previsualización de Adjunto
-  attachmentPreview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    padding: 8,
-    marginBottom: 10,
+  autoBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
   },
-  attachmentIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 8,
-    backgroundColor: '#E0F2FE',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-    overflow: 'hidden',
+  autoBtnActive: {
+    borderColor: '#22d3ee',
+    backgroundColor: 'rgba(34,211,238,0.12)',
   },
-  previewImage: {
-    width: '100%',
-    height: '100%',
+  autoBtnText: {
+    fontSize: 10,
+    color: '#64748B',
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
-  attachmentName: {
+  autoBtnTextActive: {
+    color: '#22d3ee',
+  },
+
+  // ── Avatar ───────────────────────────────────────────────────────────────
+  avatarContainer: {
     flex: 1,
-    fontSize: 14,
-    color: '#475569',
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
   },
-  removeAttachBtn: {
-    padding: 6,
-    backgroundColor: '#FEE2E2',
-    borderRadius: 12,
+  glowRing: {
+    position: 'absolute',
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    borderWidth: 1.5,
   },
 
-  // Input Area
-  inputArea: { 
-    paddingHorizontal: 15, 
-    paddingTop: 10, 
-    paddingBottom: Platform.OS === 'ios' ? 25 : 15, 
-    backgroundColor: 'transparent',
-    zIndex: 1,
-  },
-  megaPill: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 32,
+  // ── Captions ─────────────────────────────────────────────────────────────
+  captionArea: {
     paddingHorizontal: 20,
-    paddingVertical: 15,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    elevation: 5,
+    minHeight: 90,
+    justifyContent: 'center',
+  },
+  captionCard: {
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
-    borderColor: '#F1F5F9'
+    borderColor: 'rgba(255,255,255,0.09)',
+    borderRadius: 20,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
   },
-  input: { 
-    color: '#1E293B', 
-    fontSize: 17, 
-    minHeight: 40,
-    maxHeight: 120,
-    marginBottom: 15,
+  captionCardSpeaking: {
+    borderColor: 'rgba(34,211,238,0.2)',
+    backgroundColor: 'rgba(34,211,238,0.05)',
   },
-  pillBottomRow: {
+  captionCardIdle: {
+    borderColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  captionLabel: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#38BDF8',
+    letterSpacing: 2,
+    marginBottom: 6,
+    textTransform: 'uppercase',
+  },
+  captionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  captionText: {
+    fontSize: 14,
+    color: '#F1F5F9',
+    lineHeight: 21,
+    fontWeight: '500',
+    flex: 1,
+  },
+  dotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 10,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#38BDF8',
+    marginHorizontal: 2,
+  },
+
+  // ── Widgets ──────────────────────────────────────────────────────────────
+  widgetWrapper: {
+    paddingHorizontal: 20,
+    paddingVertical: 6,
+  },
+  widgetCard: {
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+    borderRadius: 22,
+    padding: 14,
+    elevation: 6,
+  },
+  widgetHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  utilGroupLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  utilBtn: {
-    padding: 8,
-    marginRight: 10,
-  },
-  
-  // Botones de Envío
-  actionBtnSendIdle: { 
-    width: 44, 
-    height: 44, 
-    borderRadius: 22, 
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center', 
-    justifyContent: 'center',
-  },
-  actionBtnSendActive: { 
-    width: 44, 
-    height: 44, 
-    borderRadius: 22, 
-    backgroundColor: '#0F172A',
-    alignItems: 'center', 
-    justifyContent: 'center',
-  },
-  
-  footerBrand: {
-    textAlign: 'center',
-    color: '#94A3B8',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
-    marginTop: 15
-  }
-});
-
-const markdownStyles = StyleSheet.create({
-  body: {
-    color: '#334155',
-    fontSize: 16,
-    lineHeight: 24,
-  },
-  strong: {
-    fontWeight: 'bold',
-    color: '#0F172A',
-  },
-  heading1: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginTop: 10,
-    marginBottom: 5,
-    letterSpacing: 0.5,
-  },
-  heading2: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#334155',
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  em: {
-    fontStyle: 'italic',
-  },
-  paragraph: {
-    marginTop: 0,
-    marginBottom: 10,
-  },
-  code_inline: {
-    backgroundColor: '#F1F5F9',
-    color: '#0284C7',
-    paddingHorizontal: 6,
-    borderRadius: 4,
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-  },
-  code_block: {
-    backgroundColor: '#F8FAFC',
-    color: '#334155',
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    marginBottom: 10,
-  },
-  list_item: {
-    marginBottom: 5,
-  },
-  bullet_list: {
-    marginBottom: 10,
-  },
-  // --- ESTILOS DE TABLA PREMIUM ---
-  table: {
-    borderWidth: 1,
-    borderColor: '#D1E9F0',
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    marginVertical: 10,
-  },
-  thead: {
-    backgroundColor: '#EBF4F6',
-    borderBottomWidth: 2,
-    borderColor: '#D1E9F0',
-  },
-  th: {
-    padding: 8,
-    color: '#05445E',
-    fontWeight: 'bold',
-    fontSize: 11,
-    textAlign: 'center',
-  },
-  tr: {
     borderBottomWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: 'rgba(255,255,255,0.06)',
+    paddingBottom: 8,
+    marginBottom: 10,
   },
-  td: {
-    padding: 8,
-    color: '#334155',
+  widgetTitleGroup: { flexDirection: 'row', alignItems: 'center' },
+  widgetTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#38BDF8',
+    marginLeft: 6,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  closeBtn: { padding: 4 },
+  widgetBody: {},
+
+  // Reminder
+  reminderRow: { flexDirection: 'row', alignItems: 'center' },
+  bellBox: {
+    width: 40, height: 40, borderRadius: 12,
+    backgroundColor: 'rgba(253,186,116,0.1)',
+    justifyContent: 'center', alignItems: 'center', marginRight: 12,
+  },
+  reminderEvent: { fontSize: 14, fontWeight: '700', color: '#F8FAFC' },
+  reminderTime:  { fontSize: 11, color: '#94A3B8', marginTop: 2 },
+  pill: {
+    backgroundColor: 'rgba(16,185,129,0.15)',
+    paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10,
+  },
+  pillText: { fontSize: 10, fontWeight: '800', color: '#10B981' },
+
+  // Comparison
+  compBrand: { fontSize: 13, fontWeight: '700', color: '#F8FAFC', marginBottom: 8 },
+  compRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5, borderBottomWidth: 1, borderColor: 'rgba(255,255,255,0.03)' },
+  compLabel: { fontSize: 12, color: '#94A3B8', fontWeight: '500' },
+  compVal: { fontSize: 12, fontWeight: '700', color: '#F8FAFC' },
+  savingsTag: { fontSize: 11, color: '#10B981', fontWeight: '700', textAlign: 'center', marginTop: 8 },
+
+  // KPI
+  kpiBody: { alignItems: 'center', paddingVertical: 10 },
+  kpiLabel: { fontSize: 10, color: '#64748B', fontWeight: '800', letterSpacing: 2 },
+  kpiValue: { fontSize: 28, fontWeight: '900', color: '#FFFFFF', marginTop: 4, letterSpacing: 1 },
+  kpiTrend: { fontSize: 11, color: '#10B981', fontWeight: '600', marginTop: 6 },
+
+  // Table
+  tableScroll: { maxHeight: 110 },
+  tableRow: {
+    flexDirection: 'row', justifyContent: 'space-between',
+    paddingVertical: 7, borderBottomWidth: 1, borderColor: 'rgba(255,255,255,0.04)',
+  },
+  cellLeft: { fontSize: 12, color: '#F8FAFC', fontWeight: '600', width: '60%' },
+  cellRight: { fontSize: 12, color: '#38BDF8', fontWeight: '700', textAlign: 'right', width: '35%' },
+
+  // Chart
+  chartRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 5 },
+  chartLabel: { fontSize: 11, color: '#F8FAFC', fontWeight: '600', width: 62 },
+  barTrack: {
+    flex: 1, height: 7, backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 4, marginHorizontal: 8, overflow: 'hidden',
+  },
+  barFill: { height: '100%', backgroundColor: '#22d3ee', borderRadius: 4 },
+  chartVal: { fontSize: 11, color: '#38BDF8', fontWeight: '800', width: 58, textAlign: 'right' },
+
+  // ── Controles ────────────────────────────────────────────────────────────
+  controlsContainer: {
+    alignItems: 'center',
+    paddingBottom: 8,
+    paddingTop: 4,
+  },
+  micButton: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.45,
+    shadowRadius: 14,
+    elevation: 10,
+  },
+  micLabel: {
+    fontSize: 10,
+    color: '#64748B',
+    fontWeight: '700',
+    marginTop: 10,
+    letterSpacing: 2,
+    textTransform: 'uppercase',
+  },
+  userBubble: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: 30,
+  },
+  userBubbleLabel: {
     fontSize: 11,
-    minWidth: 80, // Asegura que las columnas no se colapsen
+    color: '#38BDF8',
+    fontWeight: '800',
+    marginRight: 6,
+    marginTop: 1,
+  },
+  userBubbleText: {
+    fontSize: 12,
+    color: '#94A3B8',
+    fontWeight: '500',
+    flex: 1,
+    textAlign: 'center',
+  },
+
+  // ── Footer ───────────────────────────────────────────────────────────────
+  footer: {
+    textAlign: 'center',
+    color: '#334155',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+    paddingBottom: Platform.OS === 'android' ? 8 : 0,
+    paddingTop: 2,
   },
 });
 
