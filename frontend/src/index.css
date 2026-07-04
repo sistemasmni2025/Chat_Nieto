@@ -1,171 +1,277 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
-@theme {
-  --color-brand-red: #C61928;
-  --color-brand-blue: #1B4D7E;
-  
-  --color-blue-50: #EBF4F6;
-  --color-blue-100: #d6e8ed;
-  --color-blue-200: #b4d2db;
-  --color-blue-500: #2365a6;
-  --color-blue-600: #1B4D7E;
-  --color-blue-700: #123354;
+/* ================================================================
+   ORBIS · Sistema de diseño (Multillantas Nieto)
+   Frost Light refinado + tema oscuro "Command Ambient" adaptativo.
+   Paleta híbrida: Azul Nieto (base) + Cian/Teal (energía Orbis) + Rojo Nieto (acento).
+   ================================================================ */
 
-  --animate-floating: floating 4s ease-in-out infinite;
-  --animate-blink: blink 5s infinite;
-  --animate-talk: talk 0.4s infinite alternate;
-  --animate-scanning: scanning 6s ease-in-out infinite;
-  --animate-breathing: breathing 4s ease-in-out infinite;
-  --animate-spin-reverse: spin-reverse 15s linear infinite;
-  --animate-wave-flow: wave-flow 2s linear infinite;
-  --animate-wave-flow-reverse: wave-flow-reverse 3s linear infinite;
+/* Variante de tema oscuro por atributo en <html data-theme="dark"> */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-  @keyframes spin-reverse {
-    0% { transform: rotate(360deg); }
-    100% { transform: rotate(0deg); }
-  }
+/* ---- Tokens expuestos como utilidades de Tailwind (referencian vars runtime) ---- */
+@theme inline {
+  --font-display: "Clash Display", "Satoshi", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Satoshi", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  @keyframes wave-flow {
-    0% { transform: translateX(0); }
-    100% { transform: translateX(-80px); }
-  }
+  --color-brand: var(--o-brand);
+  --color-brand-soft: var(--o-brand-soft);
+  --color-accent: var(--o-accent);
+  --color-accent2: var(--o-accent-2);
+  --color-danger: var(--o-danger);
 
-  @keyframes wave-flow-reverse {
-    0% { transform: translateX(0); }
-    100% { transform: translateX(80px); }
-  }
+  --color-ink: var(--o-ink);
+  --color-muted: var(--o-muted);
+  --color-faint: var(--o-faint);
+  --color-line: var(--o-line);
+  --color-surface: var(--o-surface);
+  --color-surface2: var(--o-surface-strong);
 
-  @keyframes floating {
-    0%, 100% { transform: translateY(0px) rotate(0deg); }
-    33% { transform: translateY(-5px) rotate(1deg); }
-    66% { transform: translateY(-2px) rotate(-1deg); }
-  }
-
-  @keyframes blink {
-    0%, 94%, 98%, 100% { transform: scaleY(1); }
-    96% { transform: scaleY(0.1); }
-  }
-
-  @keyframes talk {
-    0% { transform: scaleY(0.8); }
-    100% { transform: scaleY(1.2); }
-  }
-
-  @keyframes scanning {
-    0%, 100% { transform: translateX(0px); }
-    25% { transform: translateX(3px); }
-    75% { transform: translateX(-3px); }
-  }
-
-  @keyframes breathing {
-    0%, 100% { opacity: 0.8; filter: brightness(1); }
-    50% { opacity: 1; filter: brightness(1.2); }
-  }
-
-  @keyframes rainbow {
-    0% { background-position: 0% 50%; }
-    50% { background-position: 100% 50%; }
-    100% { background-position: 0% 50%; }
-  }
+  --animate-floating: floating 5s ease-in-out infinite;
+  --animate-spin-slow: spin 24s linear infinite;
+  --animate-spin-rev: spin-rev 18s linear infinite;
+  --animate-breathe: breathe 4s ease-in-out infinite;
+  --animate-shimmer: shimmer 2.4s linear infinite;
 }
 
-.text-rainbow {
-  background: linear-gradient(
-    to right, 
-    #FF1F1F, #FF8000, #E6007E, #2365A6, #008F39, #6B21A8
-  );
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: rainbow 8s linear infinite;
-  font-weight: 700;
+/* ============================ TEMA CLARO (Frost Light) ============================ */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --o-brand: #1b4d7e;        /* Azul Nieto */
+  --o-brand-soft: #2f6ba8;
+  --o-accent: #0891b2;       /* Cian/Teal energía Orbis */
+  --o-accent-2: #14b8a6;
+  --o-danger: #c61928;       /* Rojo Nieto */
+
+  --o-ink: #12283f;
+  --o-muted: #5b7189;
+  --o-faint: #93a4b8;
+  --o-line: rgba(27, 77, 126, 0.12);
+
+  --o-surface: rgba(255, 255, 255, 0.72);
+  --o-surface-strong: rgba(255, 255, 255, 0.82);
+  --o-glass-border: rgba(255, 255, 255, 0.9);
+  --o-glass-hi: rgba(255, 255, 255, 1);
+
+  --o-page-1: #eff5fb;
+  --o-page-2: #dfeaf6;
+  --o-mesh-a: rgba(8, 145, 178, 0.16);
+  --o-mesh-b: rgba(27, 77, 126, 0.14);
+  --o-mesh-c: rgba(20, 184, 166, 0.10);
+
+  --o-shadow-card: 0 10px 34px -12px rgba(18, 40, 63, 0.22), 0 2px 8px -4px rgba(18, 40, 63, 0.1);
+  --o-shadow-float: 0 26px 60px -18px rgba(18, 40, 63, 0.3);
+  --o-ring: rgba(8, 145, 178, 0.35);
+}
+
+/* ============================ TEMA OSCURO (Command Ambient) ============================ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --o-brand: #4d9fe0;        /* Azul Nieto aclarado para contraste */
+  --o-brand-soft: #6fb4ec;
+  --o-accent: #2dd4bf;       /* Teal luminoso */
+  --o-accent-2: #38bdf8;
+  --o-danger: #ff5964;
+
+  --o-ink: #e8f1fb;
+  --o-muted: #93aaca;
+  --o-faint: #5f748f;
+  --o-line: rgba(126, 178, 235, 0.14);
+
+  --o-surface: rgba(20, 38, 61, 0.55);
+  --o-surface-strong: rgba(23, 44, 71, 0.72);
+  --o-glass-border: rgba(126, 178, 235, 0.16);
+  --o-glass-hi: rgba(180, 214, 245, 0.22);
+
+  --o-page-1: #081320;
+  --o-page-2: #0c1c30;
+  --o-mesh-a: rgba(45, 212, 191, 0.18);
+  --o-mesh-b: rgba(56, 129, 214, 0.2);
+  --o-mesh-c: rgba(27, 77, 126, 0.22);
+
+  --o-shadow-card: 0 18px 44px -16px rgba(0, 0, 0, 0.6), inset 0 1px 0 0 rgba(180, 214, 245, 0.06);
+  --o-shadow-float: 0 30px 70px -20px rgba(0, 0, 0, 0.75);
+  --o-ring: rgba(45, 212, 191, 0.4);
+}
+
+/* ================================ BASE ================================ */
+* {
+  border-color: var(--o-line);
 }
 
 body {
-  /* Fondo inmersivo claro que simula el entorno de la imagen Frost Light */
-  background-color: #f1f5f9;
-  background-image: 
-    radial-gradient(ellipse at 80% 20%, rgba(34, 211, 238, 0.1), transparent 40%),
-    radial-gradient(ellipse at 20% 80%, rgba(56, 189, 248, 0.1), transparent 50%),
-    linear-gradient(to bottom right, #f8fafc, #e2e8f0);
-  color: #1e293b;
-  font-family: 'Inter', system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
   margin: 0;
   padding: 0;
   height: 100vh;
   overflow: hidden;
+  color: var(--o-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv01", "tnum" 0;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  background-color: var(--o-page-1);
+  background-image:
+    radial-gradient(ellipse 60% 50% at 82% 12%, var(--o-mesh-a), transparent 60%),
+    radial-gradient(ellipse 55% 60% at 12% 88%, var(--o-mesh-b), transparent 60%),
+    radial-gradient(ellipse 70% 55% at 50% 50%, var(--o-mesh-c), transparent 70%),
+    linear-gradient(155deg, var(--o-page-1), var(--o-page-2));
+  transition: background-color 0.6s ease;
 }
 
-/* El verdadero efecto Glassmorphism de la imagen Frost Light */
-.glass-panel {
-  background: rgba(255, 255, 255, 0.6);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.05);
+/* Grano sutil para dar textura premium y matar el banding de los degradados */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.5;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.35'/%3E%3C/svg%3E");
 }
 
-.glass-card {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.4) 100%);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  border-top: 1px solid rgba(255, 255, 255, 1);
-  border-left: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.05);
-  border-radius: 16px;
+#root {
+  position: relative;
+  z-index: 1;
+  height: 100vh;
 }
 
-.glass-input {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-top: 1px solid rgba(255, 255, 255, 1);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05), inset 0 2px 20px rgba(255, 255, 255, 0.5);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  border-radius: 100px;
+/* Selección con color de marca */
+::selection {
+  background: color-mix(in srgb, var(--o-accent) 28%, transparent);
+  color: var(--o-ink);
 }
 
-.glass-input:focus-within {
-  background: rgba(255, 255, 255, 0.95);
-  border-color: rgba(34, 211, 238, 0.6);
-  box-shadow: 0 10px 40px rgba(34, 211, 238, 0.15), inset 0 2px 20px rgba(255, 255, 255, 0.8);
-}
-
-.glow-text {
-  text-shadow: 0 0 10px rgba(34, 211, 238, 0.5);
-}
-
-.sidebar-item-active {
-  background: linear-gradient(90deg, rgba(34, 211, 238, 0.1) 0%, transparent 100%);
-  border-left: 3px solid #0284c7;
-  color: #0284c7;
-}
-
-::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
-  border-radius: 10px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #0284c7;
-}
-
-input:focus, button:focus, textarea:focus {
+input:focus,
+button:focus,
+textarea:focus {
   outline: none;
 }
 
-/* --- ANIMACIONES Y ESTILOS CUSTOM PARA ORBIS VOICE-FIRST --- */
+/* ============================ GLASSMORPHISM ============================ */
+.glass-panel {
+  background: var(--o-surface-strong);
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid var(--o-glass-border);
+  box-shadow: var(--o-shadow-card);
+}
+
+.glass-card {
+  position: relative;
+  background: var(--o-surface);
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  border: 1px solid var(--o-glass-border);
+  border-radius: 20px;
+  box-shadow: var(--o-shadow-card);
+}
+
+/* Filo de luz superior — el detalle que hace que el vidrio se sienta real */
+.glass-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(180deg, var(--o-glass-hi), transparent 40%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.8;
+}
+
+.glass-input {
+  background: var(--o-surface-strong);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid var(--o-glass-border);
+  border-radius: 18px;
+  box-shadow: var(--o-shadow-card);
+  transition: border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.3s;
+}
+
+.glass-input:focus-within {
+  border-color: color-mix(in srgb, var(--o-accent) 55%, transparent);
+  box-shadow: var(--o-shadow-card), 0 0 0 4px var(--o-ring);
+}
+
+/* Item activo del historial */
+.sidebar-item-active {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--o-accent) 16%, transparent), transparent 90%);
+  border-left: 3px solid var(--o-accent);
+  color: var(--o-brand);
+}
+
+/* Wordmark ORBIS con degradado de marca */
+.orbis-wordmark {
+  font-family: var(--font-display);
+  background: linear-gradient(100deg, var(--o-brand), var(--o-accent) 70%, var(--o-accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  letter-spacing: 0.14em;
+}
+
+/* Números tabulares (reloj, KPIs, tablas) */
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* ============================ SCROLLBARS ============================ */
+.scrollbar-thin::-webkit-scrollbar,
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--o-brand) 30%, transparent);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--o-accent);
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* ============================ ANIMACIONES ============================ */
+@keyframes floating {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  33% { transform: translateY(-7px) rotate(0.6deg); }
+  66% { transform: translateY(-3px) rotate(-0.6deg); }
+}
+
+@keyframes spin-rev {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes breathe {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* Marquesina de noticias */
 @keyframes marquee {
   0% { transform: translateX(0); }
   100% { transform: translateX(-50%); }
@@ -179,40 +285,60 @@ input:focus, button:focus, textarea:focus {
 
 .marquee-content {
   display: inline-flex;
-  gap: 3rem;
   padding-left: 100%;
-  animation: marquee 40s linear infinite;
+  animation: marquee 44s linear infinite;
 }
 
+/* Ondas de sonido (grabación) */
 @keyframes soundwave {
-  0%, 100% { height: 10px; opacity: 0.4; }
-  50% { height: 45px; opacity: 1; filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.8)); }
+  0%, 100% { height: 8px; opacity: 0.45; }
+  50% { height: 42px; opacity: 1; }
 }
 
 .soundwave-bar {
-  width: 6px;
-  background: linear-gradient(to top, #06b6d4, #a855f7);
+  width: 5px;
   border-radius: 9999px;
-  animation: soundwave 1.2s ease-in-out infinite;
+  background: linear-gradient(to top, var(--o-accent), var(--o-accent-2));
+  animation: soundwave 1.1s ease-in-out infinite;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--o-accent) 60%, transparent));
 }
 
-.soundwave-bar:nth-child(1) { animation-delay: 0.1s; height: 15px; }
-.soundwave-bar:nth-child(2) { animation-delay: 0.25s; height: 25px; }
-.soundwave-bar:nth-child(3) { animation-delay: 0.4s; height: 35px; }
+.soundwave-bar:nth-child(1) { animation-delay: 0.1s; height: 14px; }
+.soundwave-bar:nth-child(2) { animation-delay: 0.25s; height: 24px; }
+.soundwave-bar:nth-child(3) { animation-delay: 0.4s; height: 34px; }
 .soundwave-bar:nth-child(4) { animation-delay: 0.15s; height: 40px; }
 .soundwave-bar:nth-child(5) { animation-delay: 0.3s; height: 20px; }
 .soundwave-bar:nth-child(6) { animation-delay: 0.5s; height: 30px; }
-.soundwave-bar:nth-child(7) { animation-delay: 0.2s; height: 15px; }
-.soundwave-bar:nth-child(8) { animation-delay: 0.35s; height: 25px; }
+.soundwave-bar:nth-child(7) { animation-delay: 0.2s; height: 14px; }
+.soundwave-bar:nth-child(8) { animation-delay: 0.35s; height: 24px; }
 
-/* Efecto de pulso para el botón del micrófono */
+/* Pulso del botón de micrófono */
 @keyframes ring-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.4); }
-  70% { box-shadow: 0 0 0 15px rgba(34, 211, 238, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); }
+  0% { box-shadow: 0 0 0 0 var(--o-ring); }
+  70% { box-shadow: 0 0 0 16px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
 }
 
 .mic-pulse {
-  animation: ring-pulse 2s infinite;
+  animation: ring-pulse 2.2s infinite;
 }
 
+/* Reveal escalonado en carga */
+@keyframes rise-in {
+  0% { opacity: 0; transform: translateY(14px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.rise-in {
+  animation: rise-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

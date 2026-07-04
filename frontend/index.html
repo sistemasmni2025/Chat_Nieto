@@ -1,11 +1,30 @@
 <!doctype html>
-<html lang="en">
+<html lang="es" data-theme="light">
 
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="icon" type="image/png" href="/icon.png" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI NIETO</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#eef4fb" />
+
+  <!-- Tipografía premium: Clash Display (display) + Satoshi (UI/cuerpo) vía Fontshare -->
+  <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+  <link
+    href="https://api.fontshare.com/v2/css?f[]=clash-display@600,700,500&f[]=satoshi@400,500,700,900&display=swap"
+    rel="stylesheet" />
+
+  <title>ORBIS · Multillantas Nieto</title>
+  <script>
+    // Aplicar el tema guardado antes del primer render para evitar parpadeo (FOUC)
+    (function () {
+      try {
+        var saved = localStorage.getItem('orbis_theme');
+        var theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) { }
+    })();
+  </script>
 </head>
 
 <body>
